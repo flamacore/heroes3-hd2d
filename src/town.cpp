@@ -1129,7 +1129,8 @@ void main()
 
 extern const char* const TOWN_LIFE[2];
 static GLuint life_program() { static GLuint p; if (!p) p = gl_program("town's air", { { GL_VERTEX_SHADER, std::string(TOWN_SCENE) + TOWN_LIB + TOWN_LIFE[0] }, { GL_FRAGMENT_SHADER, std::string(TOWN_SCENE) + TOWN_LIFE[1] } }); return p; }
-static GLuint p_ground, p_part, p_ground_s, p_part_s, t_paint, t_paint2, t_sky, t_deep, t_deep2, t_flow, t_parts, t_shapes;
+static GLuint p_ground, p_part, p_ground_s, p_part_s, t_paint, t_paint2, t_sky, t_deep, t_deep2, t_flow, t_parts, t_shapes, t_tags[4]; // (tags: the filter's, of the painting, what's behind it, the sky, the buildings)
+static int s_filter;
 constexpr int ROOM = 2048;
 struct Slot { int u = 0, v = 0, w = 0, h = 0, layer = 0; const TownPic* pic = nullptr; std::shared_ptr<const TownPic> hold; double t = -1e9; bool moves = false; };
 static std::vector<Slot> s_slots;
@@ -1151,13 +1152,15 @@ static void programs()
 {
 	const std::string scene = TOWN_SCENE, dark = std::string("#version 460 core\n#define SHADOW\n") + (TOWN_SCENE + 18);
 	const std::string both = std::string("layout(binding = 4) uniform sampler2D u_deep;\nlayout(binding = 5) uniform sampler2D u_flow; // (.b: an edge is near)\n") + TOWN_LIB;
-	const std::string ground = both + "uniform vec4 u_lev;\nlayout(binding = 1) uniform sampler2D u_art;\n#define ART(p) texelFetch(u_art, clamp(p, ivec2(0), textureSize(u_art, 0) - 1), 0)\n" + TOWN_ENLARGE + FFT_WAVES_GLSL;
-	const std::string part = both + "#define PART\nuniform vec4 u_lev;\nlayout(binding = 8) uniform sampler2DArray u_parts;\nfloat g_layer = 0.0;\n#define ART(p) texelFetch(u_parts, ivec3(p, int(g_layer + 0.5)), 0)\n" + TOWN_ENLARGE;
+	const std::string filter = s_filter ? "#define FILTER " + std::to_string(s_filter) + "\n" + ART_FILTER : ""; // (in the shader and unused, it would cost a sixth of the frames)
+	const std::string ground = both + "uniform vec4 u_lev;\nlayout(binding = 1) uniform sampler2D u_art;\n#define ART(p) texelFetch(u_art, clamp(p, ivec2(0), textureSize(u_art, 0) - 1), 0)\nlayout(binding = 12) uniform sampler2D u_tags;\n#define TAG(p) texelFetch(u_tags, clamp(p, ivec2(0), textureSize(u_tags, 0) - 1), 0)\n" + filter + TOWN_ENLARGE + FFT_WAVES_GLSL;
+	const std::string part = both + "#define PART\nuniform vec4 u_lev;\nlayout(binding = 8) uniform sampler2DArray u_parts;\nfloat g_layer = 0.0;\n#define ART(p) texelFetch(u_parts, ivec3(p, int(g_layer + 0.5)), 0)\nlayout(binding = 13) uniform sampler2DArray u_ptags;\n#define TAG(p) texelFetch(u_ptags, ivec3(p, int(g_layer + 0.5)), 0)\n" + filter + TOWN_ENLARGE;
 	p_ground = gl_program("town", { { GL_VERTEX_SHADER, scene + both + TOWN_VS }, { GL_FRAGMENT_SHADER, scene + TOWN_GBUF + ground + TOWN_FS } });
 	p_part = gl_program("town's buildings", { { GL_VERTEX_SHADER, scene + both + TOWN_VS }, { GL_FRAGMENT_SHADER, scene + TOWN_GBUF + part + TOWN_FS } });
 	p_ground_s = gl_program("town shadow", { { GL_VERTEX_SHADER, dark + both + TOWN_VS }, { GL_FRAGMENT_SHADER, dark + ground + TOWN_FS } });
 	p_part_s = gl_program("town's buildings' shadow", { { GL_VERTEX_SHADER, dark + both + TOWN_VS }, { GL_FRAGMENT_SHADER, dark + part + TOWN_FS } });
 }
+static void drop_programs() { for (GLuint* p : { &p_ground, &p_part, &p_ground_s, &p_part_s }) glDeleteProgram(*p), *p = 0; }
 GLuint town_program(int what) {
 	if (what == TOWN_AIR) return life_program();
 	 if (!p_ground) programs(); return what == TOWN_PARTS || what == TOWN_MIRROR ? p_part : what == TOWN_GROUND_SHADOW ? p_ground_s : what == TOWN_PARTS_SHADOW ? p_part_s : p_ground; }
@@ -1170,11 +1173,15 @@ void town_upload(const World& f, double t)
 		t_parts = texture2d(GL_RGBA8, ROOM, ROOM, 2), t_shapes = texture2d(GL_RGBA16, ROOM, ROOM);
 	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	if (s_filter != cfg.town_filter) s_filter = cfg.town_filter, s_up_land = nullptr, s_up_set = 0, drop_programs(); // all of it again
+	if (s_filter && !t_tags[0]) for (int i = 0; i < 4; i++) t_tags[i] = i < 3 ? texture2d(GL_RGBA8, TOWN_MW, TOWN_MH) : texture2d(GL_RGBA8, ROOM, ROOM, 2);
 	if (s_up_land != o.land.get()) {
 		const TownLand& l = *(s_up_land = o.land.get());
 		glTextureSubImage2D(t_paint, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.paint.data()), glTextureSubImage2D(t_sky, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.sky.data());
 		glTextureSubImage2D(t_deep, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_SHORT, l.deep.data()), glTextureSubImage2D(t_flow, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.flow.data());
 		glTextureSubImage2D(t_paint2, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.paint2.data()), glTextureSubImage2D(t_deep2, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_SHORT, l.deep2.data());
+		const GLuint pics[3] = { t_paint, t_paint2, t_sky };
+		if (s_filter) for (int i = 0; i < 3; i++) art_filter(s_filter, pics[i], -1, 0, 0, TOWN_MW, TOWN_MH, t_tags[i]);
 		s_cols.assign((TOWN_MW / 16) * (TOWN_MH / 16), 0);
 		for (int y = 0; y < TOWN_MH / 16; y++) for (int x = 0; x < TOWN_MW / 16; x++) {
 			C3 s = {};
@@ -1212,6 +1219,7 @@ void town_upload(const World& f, double t)
 		if (!s.w || s.pic == p.pic.get()) continue;
 		s.moves = s.pic != nullptr, s.layer ^= 1, s.t = t, s.pic = p.pic.get(), s.hold = p.pic;
 		glTextureSubImage3D(t_parts, 0, s.u, s.v, s.layer, p.w, p.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, p.pic->px.data());
+		if (s_filter) art_filter(s_filter, t_parts, s.layer, s.u - 2, s.v - 2, p.w + 4, p.h + 4, t_tags[3]);
 	}
 }
 void town_draw(const World& f, int what, const TownLight& L, double t) // its program is bound, with the camera's uniforms
@@ -1230,7 +1238,7 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (c + 1), r);
 	};
 	if (what == TOWN_SKY || what == TOWN_GROUND || what == TOWN_GROUND_SHADOW) {
-		glBindTextureUnit(1, what == TOWN_SKY ? t_sky : t_paint), glBindTextureUnit(4, t_deep), glBindTextureUnit(5, t_flow);
+		glBindTextureUnit(1, what == TOWN_SKY ? t_sky : t_paint), glBindTextureUnit(12, t_tags[what == TOWN_SKY ? 2 : 0]), glBindTextureUnit(4, t_deep), glBindTextureUnit(5, t_flow);
 		if (what != TOWN_GROUND_SHADOW) fft_waves_bind(p, 9);
 		glUniform4f(at_, -TOWN_X0, -TOWN_Y0, TOWN_MW, TOWN_MH), glUniform4f(from, 0, 0, 1.f / TOWN_MW, 1.f / TOWN_MH);
 		if (what == TOWN_SKY) grid(TOWN_MW, TOWN_MH, 64, 1, 0);
@@ -1239,12 +1247,12 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 				const float none = 0;
 				grid(TOWN_MW, TOWN_MH, 2, -2, 0), glClearBufferfv(GL_DEPTH, 0, &none);
 			}
-			if (what == TOWN_GROUND) glBindTextureUnit(1, t_paint2), glBindTextureUnit(4, t_deep2), grid(TOWN_MW, TOWN_MH, 2, -1, 0), glBindTextureUnit(1, t_paint), glBindTextureUnit(4, t_deep);
+			if (what == TOWN_GROUND) glBindTextureUnit(1, t_paint2), glBindTextureUnit(12, t_tags[1]), glBindTextureUnit(4, t_deep2), grid(TOWN_MW, TOWN_MH, 2, -1, 0), glBindTextureUnit(1, t_paint), glBindTextureUnit(12, t_tags[0]), glBindTextureUnit(4, t_deep);
 			grid(TOWN_MW, TOWN_MH, 2, 0, 0);
 		}
 		return;
 	}
-	glBindTextureUnit(8, t_parts), glBindTextureUnit(4, t_shapes);
+	glBindTextureUnit(8, t_parts), glBindTextureUnit(13, t_tags[3]), glBindTextureUnit(4, t_shapes);
 	for (size_t i = 0; i < o.parts.size() && i < s_slots.size(); i++) {
 		const TownPart& q = o.parts[i];
 		const Slot& s = s_slots[i];

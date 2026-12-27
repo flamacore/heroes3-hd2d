@@ -222,8 +222,13 @@ void main()
 
 // Enlarges the art: a Lanczos kernel turned and stretched along the edges it finds (AMD's FSR 1, on the art's own pixels
 // instead of the screen's), then sharper by u_crisp at the same scale: the last pass's sharpening only reaches single pixels
-// of the screen, the art's are two or three of them. ART(ivec2): a pixel, premultiplied.
+// of the screen, the art's are two or three of them. ART(ivec2): a pixel, premultiplied;
+// or PIC, UP times as large, after a filter of its own (art.cpp).
 static const char* ENLARGE = R"(
+#ifndef PIC
+#define PIC ART
+#define UP 1.0
+#endif
 uniform float u_crisp;
 void edge(inout vec2 dir, inout float len, float w, float A, float B, float C, float D, float E)
 {
@@ -232,13 +237,13 @@ void edge(inout vec2 dir, inout float len, float w, float A, float B, float C, f
 }
 vec4 enlarge(vec2 t)
 {
-	vec2 pp = t - 0.5, fp = floor(pp);
+	vec2 pp = t * UP - 0.5, fp = floor(pp);
 	pp -= fp;
 	ivec2 i = ivec2(fp);
 	const ivec2 O[12] = ivec2[](ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0), ivec2(0, 0), ivec2(1, 0), ivec2(2, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1), ivec2(2, 1), ivec2(0, 2), ivec2(1, 2));
 	vec4 c[12];
 	float l[12];
-	for (int k = 0; k < 12; k++) c[k] = ART(i + O[k]), l[k] = dot(c[k], vec4(0.3, 0.6, 0.1, 0.5));
+	for (int k = 0; k < 12; k++) c[k] = PIC(i + O[k]), l[k] = dot(c[k], vec4(0.3, 0.6, 0.1, 0.5));
 	vec2 dir = vec2(0.0);
 	float len = 0.0;
 	edge(dir, len, (1.0 - pp.x) * (1.0 - pp.y), l[0], l[2], l[3], l[4], l[7]);

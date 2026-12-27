@@ -5,6 +5,7 @@
 | [Dear ImGui](https://github.com/ocornut/imgui) (Omar Cornut): the settings menu | `vendor/include/imgui` | MIT ([LICENSE.txt](vendor/include/imgui/LICENSE.txt)) |
 | [GLEW](https://github.com/nigels-com/glew): OpenGL loading | `vendor/include/GL`, `vendor/lib/glew32s.lib` | Modified BSD, Mesa 3-D (MIT) and Khronos (MIT) ([LICENSE.txt](vendor/include/GL/LICENSE.txt)) |
 | [stb_image, stb_image_write](https://github.com/nothings/stb) (Sean Barrett): screenshots | `vendor/include/stb` | MIT or public domain ([LICENSE.txt](vendor/include/stb/LICENSE.txt)) |
+| [Anime4K](https://github.com/bloc97/Anime4K) (bloc97) and ScaleFX (Sp00kyFox), after their GLSL in HoMM3 HD+ mod (baratorch): art filters | `src/art_shaders.h`, `src/art.cpp` | MIT (text in `src/art_shaders.h`) |
 | [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS) (NGX): `h3rt.exe` links `nvsdk_ngx_s.lib` | not included; set `DLSS_SDK` to build | [NVIDIA RTX SDKs licence](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) |
 | [AMD FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK): `h3rt.exe` is built with its headers | not included; set `FSR_SDK` to build | MIT (headers) |
 
