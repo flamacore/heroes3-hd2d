@@ -22,7 +22,7 @@ Nothing is stored: every picture is taken from the running game after the game h
 ## Towns (`src/town.cpp`, `tools/towns.py`)
 - A town is a painting, 800 pixels wide, plus one picture per building. For each of the twelve towns (nine without HotA), `tools/towns.py` says how deep every part of the painting is. `src/towns.bin` holds those numbers, and masks for sky, water and windows. It has none of the art in it.
 - With that depth, the town becomes a surface which the camera can move over a little. Sun, shadows, water, smoke, snow, birds and evening light are added on it. Buildings light up under the mouse from the game's own shapes.
-- The painting is enlarged about three times. FSR 1 does it, or first Anime4K (twice as large, a small neural network; soft) or ScaleFX (three times, made for pixel art; hard edges), then FSR 1 for the rest (`src/art.cpp`). The map and the battles have the same choice: each picture in the sprite atlas goes through the filter when it is first in sight, the ground when it is put together.
+- The painting is enlarged about three times. FSR 1 does it (Default in the menu), or first Anime4K (twice as large, a small neural network; soft) or ScaleFX (three times, made for pixel art; hard edges), then FSR 1 for the rest (`src/art.cpp`). The map and the battles have the same choice: each picture in the sprite atlas goes through the filter when it is first in sight, the ground when it is put together.
 
 ## Wake of Gods and Complete
 HotA, ERA's Wake of Gods and Complete under HD Mod are all built on Shadow of Death 3.2, so most of the code sits at the same addresses. These things differ:
@@ -66,7 +66,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Picture | `dlss5` | 0 | 0 or 1 | DLSS 5 neural rendering. Unofficial; needs your own copy of NVIDIA's nvngx_dlssnr.dll |
 | Picture | `taa` | 1 | 0 or 1 | Anti-aliasing (TAA). When upscaling is off or missing |
 | Picture | `sharpen` | 0.27 | 0 to 1 | Sharpening |
-| Picture | `map_filter` | 0 | 0 fsr 1, 1 anime4k, 2 scalefx | Map art filter. How the adventure map's ground and objects are enlarged |
+| Picture | `map_filter` | 0 | 0 default, 1 anime4k, 2 scalefx | Map art filter. How the adventure map's ground and objects are enlarged |
 | Picture | `smooth` | 1 | 0 or 1 | Smooth motion. Heroes and scrolling between two of the game's steps |
 | Camera | `pitch` | 67 | 28 to 75 | Angle. Degrees down |
 | Camera | `fov` | 57 | 10 to 60 | Field of view. Larger: stronger perspective |
@@ -74,7 +74,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Camera | `tall` | 1.09 | 0.6 to 1.4 | Height of things. 1: as the artists drew them |
 | Battles | `battle` | 1 | 0 or 1 | Battles in 3D. Off: the game's own picture |
 | Battles | `creature_interp` | 0 | 0 off, 1 2x, 2 4x, 3 adaptive | Creature animation. Poses between the drawn ones, worked out on the graphics card; adaptive follows the frame rate |
-| Battles | `battle_filter` | 0 | 0 fsr 1, 1 anime4k, 2 scalefx | Art filter. How the creatures, the obstacles and the ground are enlarged |
+| Battles | `battle_filter` | 0 | 0 default, 1 anime4k, 2 scalefx | Art filter. How the creatures, the obstacles and the ground are enlarged |
 | Battles | `battle_pitch` | 47 | 15 to 75 | Camera angle. Middle mouse button turns the view, twice puts it back; the wheel zooms |
 | Battles | `battle_fov` | 66 | 15 to 70 | Field of view |
 | Battles | `battle_zoom` | 0.82 | 0.6 to 3 | Zoom |
@@ -82,7 +82,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Battles | `battle_hexes` | 2 | 0 to 2 | Hexagons. How strongly the grid and reachable hexes shine |
 | Battles | `battle_grass` | 0.99 | 0 to 2 | Grass |
 | Towns | `town` | 1 | 0 or 1 | Towns in 3D. Off: the game's own picture. Towns that a mod paints stay as the mod shows them |
-| Towns | `town_filter` | 0 | 0 fsr 1, 1 anime4k, 2 scalefx | Art filter. How the painting and its buildings are enlarged |
+| Towns | `town_filter` | 0 | 0 default, 1 anime4k, 2 scalefx | Art filter. How the painting and its buildings are enlarged |
 | Towns | `town_sway` | 1 | 0 to 2 | Slow camera movement. 0: the camera stands still |
 | Towns | `town_follow` | 1 | 0 to 2 | Camera follows the mouse. 0: it doesn't |
 | Towns | `town_dusk` | 0.7 | 0 to 1 | Evening. How dark the last two days of the week get, with lit windows; 0: always day |
