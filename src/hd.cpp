@@ -28,7 +28,9 @@ static size_t s_inst_size;
 static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
-static struct { GLuint fbo, tex[2]; int w, h, x, y; uint32_t key; } s_comp; // the game's tiles in sight put together
+static struct { GLuint fbo, tex[2], tags; int w, h, x, y, filter; uint32_t key; } s_comp; // the game's tiles in sight put together; the filter's texels (art.cpp)
+static GLuint t_tags;                              // ... and the atlas'
+static std::unordered_map<uint32_t, int> s_tagged; // by atlas place: the filter that has seen the picture
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_smoke, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
 static int s_hist, s_focus, s_fno;
 static bool s_hist_valid, s_focus_valid, s_prev_valid, s_shadow_ok;
@@ -138,18 +140,27 @@ static void make_volume() // 64^3, tileable: billows (cells of 1/4, 1/8, 1/16), 
 	glTextureSubImage3D(t_vol, 0, 0, 0, 0, N, N, N, GL_RG, GL_UNSIGNED_BYTE, o.data());
 }
 
+static void art_programs(int filter) // what draws the art, with that filter in it (unused, it would cost frames)
+{
+	static GLuint ground[3], card[3];
+	if (!ground[filter]) {
+		const std::string sc = SCENE, def = filter ? "#define FILTER " + std::to_string(filter) + "\n" : "", big = filter ? ART_FILTER : "";
+		ground[filter] = gl_program("ground", { { GL_VERTEX_SHADER, sc + GROUND_VS }, { GL_FRAGMENT_SHADER, sc + "layout(binding = 1) uniform sampler2D u_comp;\n#define ART(p) texelFetch(u_comp, clamp(p, ivec2(0), textureSize(u_comp, 0) - 1), 0)\nlayout(binding = 12) uniform sampler2D u_tags;\n#define TAG(p) texelFetch(u_tags, clamp(p, ivec2(0), textureSize(u_tags, 0) - 1), 0)\n" + def + big + ENLARGE + GROUND_LIB + GBUF + GROUND_FS } });
+		card[filter] = gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + def + CARD_ART + big + ENLARGE + CARD_FS } });
+	}
+	p_ground = ground[filter], p_card = card[filter];
+}
+
 void hd_init()
 {
 	const std::string sc = SCENE, sh = std::string("#version 460 core\n#define SHADOW\n") + (SCENE + 18);
 	p_compose = gl_program("ground tiles", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, COMPOSE_FS } });
 	p_battle = gl_program("battlefield", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, BATTLE_FS } });
 	p_grass = gl_program("grass", { { GL_VERTEX_SHADER, sc + GROUND_LIB + GRASS_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + GRASS_FS } });
-	p_ground = gl_program("ground", { { GL_VERTEX_SHADER, sc + GROUND_VS }, { GL_FRAGMENT_SHADER, sc + "layout(binding = 1) uniform sampler2D u_comp;\n#define ART(p) texelFetch(u_comp, clamp(p, ivec2(0), textureSize(u_comp, 0) - 1), 0)\n" + ENLARGE + GROUND_LIB + GBUF + GROUND_FS } });
+	art_programs(0);
 	p_gshadow = gl_program("ground shadow", { { GL_VERTEX_SHADER, sh + GROUND_VS }, { GL_FRAGMENT_SHADER, "#version 460 core\nvoid main() {}\n" } });
 	p_sea = gl_program("sea", { { GL_VERTEX_SHADER, sc + SEA_VS }, { GL_FRAGMENT_SHADER, sc + GROUND_LIB + FFT_WAVES_GLSL + GBUF + SEA_FS } });
-	const std::string card = std::string(CARD_ART) + ENLARGE + CARD_FS;
-	p_card = gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + card } });
-	p_cshadow = gl_program("sprite shadows", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sh + card } });
+	p_cshadow = gl_program("sprite shadows", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sh + CARD_ART + ENLARGE + CARD_FS } });
 	p_ao = program("ao", AO_FS), p_blur = program("blur", BLUR_FS), p_light = program("light", LIGHT_FS), p_shaft = program("shafts", SHAFT_FS);
 	p_down = program("bloom down", DOWN_FS), p_up = program("bloom up", UP_FS), p_tone = program("tone", TONE_FS), p_sharp = program("sharpen", SHARP_FS);
 	p_taa = program("taa", std::string(REPROJ) + TAA_FS), p_guide = program("guides", std::string(REPROJ) + GUIDE_FS), p_fxg = program("trace inputs", FXG_FS);
@@ -378,7 +389,7 @@ void hd_upload(const World& f)
 	bool reset;
 	scene_uploads(up, sh, reset);
 	if (reset || f.town) creature::reset();
-	if (reset) s_pics.clear();
+	if (reset) s_pics.clear(), s_tagged.clear();
 	for (auto& u : up) add_pic(u), glTextureSubImage3D(t_atlas, 0, u.u, u.v, u.layer, u.w, u.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, u.px.data()); // (alpha is 0 or 1: premultiplied as they are)
 	for (auto& s : sh) s_shapes[s.first] = s.second, glTextureSubImage3D(t_shape, 0, 0, 0, s.first, SHAPE, SHAPE, 1, GL_RGB, GL_UNSIGNED_BYTE, s.second.d);
 	if (f.town) town_upload(f, now());
@@ -418,15 +429,33 @@ void hd_upload(const World& f)
 	if (fresh) s_fog = s_fog_to, s_fog_moves = true, s_comp.key = 0, s_hist_valid = s_prev_valid = s_focus_valid = false;
 }
 
-static void compose(const World& f) // the ground's picture, a texel per pixel of the game's
+static int art_tags(const World& w) // the filter for this picture, once it has seen everything in it
+{
+	const int f = w.town ? 0 : w.battle ? cfg.battle_filter : cfg.map_filter;
+	static bool bad;
+	if (!f || bad) return 0;
+	if (!t_tags) {
+		t_tags = map_array(GL_RGBA8, ATLAS, ATLAS, ATLAS_LAYERS, GL_NEAREST);
+		GLint got = 0;
+		glGetTextureLevelParameteriv(t_tags, 0, GL_TEXTURE_WIDTH, &got);
+		if (got != ATLAS) { logf("no memory for the art filter"), bad = true; return 0; }
+	}
+	for (const Spr& s : w.spr) if (int& had = s_tagged[pic_key(s.u, s.v, s.layer)]; had != f) {
+		if (!art_filter(f, t_atlas, s.layer, s.u - 1, s.v - 1, s.w + 2, s.h + 2, t_tags)) { bad = true; return 0; }
+		had = f;
+	}
+	return f;
+}
+
+static void compose(const World& f, int filter) // the ground's picture, a texel per pixel of the game's
 {
 	const uint32_t key = (uint32_t)(f.wx + 64) | (uint32_t)(f.wy + 64) << 9 | (uint32_t)f.z << 18 | 1u << 31;
 	const int w = f.wn * 32, h = f.wm * 32;
-	if (w <= 0 || h <= 0 || (key == s_comp.key && w <= s_comp.w && h <= s_comp.h)) return;
-	s_comp.key = key, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32;
+	if (w <= 0 || h <= 0 || (key == s_comp.key && filter == s_comp.filter && w <= s_comp.w && h <= s_comp.h)) return;
+	s_comp.key = key, s_comp.filter = filter, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32;
 	if (w > s_comp.w || h > s_comp.h) {
 		s_comp.w = std::max(w, s_comp.w), s_comp.h = std::max(h, s_comp.h);
-		glDeleteTextures(2, s_comp.tex);
+		glDeleteTextures(2, s_comp.tex), glDeleteTextures(1, &s_comp.tags), s_comp.tags = 0;
 		const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
 		for (int i = 0; i < 2; i++) {
 			s_comp.tex[i] = map_texture(GL_RGBA8, s_comp.w, s_comp.h, GL_LINEAR, 7);
@@ -449,6 +478,10 @@ static void compose(const World& f) // the ground's picture, a texel per pixel o
 	}
 	fs_pass();
 	for (GLuint t : s_comp.tex) glGenerateTextureMipmap(t);
+	if (!filter) return;
+	if (!s_comp.tags) s_comp.tags = map_texture(GL_RGBA8, s_comp.w, s_comp.h, GL_NEAREST);
+	constexpr int PART = 1024, PAD = 8; // (in parts: less memory in between)
+	for (int y = -PAD; y < s_comp.h; y += PART - 2 * PAD) for (int x = -PAD; x < s_comp.w; x += PART - 2 * PAD) art_filter(filter, s_comp.tex[0], -1, x, y, PART, PART, s_comp.tags, PAD);
 }
 
 static void match(const World& a, const World& b) // the heroes' sprites of b in a
@@ -648,7 +681,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	std::sort(s_lights.begin(), s_lights.end(), [](const Light& x, const Light& y) { return (x.c.x + x.c.y + x.c.z) * x.r / std::max(x.p.z, 1.f) > (y.c.x + y.c.y + y.c.z) * y.r / std::max(y.p.z, 1.f); });
 	if (s_lights.size() > 48) s_lights.resize(48);
 	if (in.size() * sizeof(Inst) > s_inst_size) glNamedBufferData(s_inst, s_inst_size = in.size() * sizeof(Inst) * 3 / 2, nullptr, GL_STREAM_DRAW);
-	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, dt);
+	const int filter = art_tags(b);
+	art_programs(filter);
+	if (!town) creature::begin(b.map->id, fight ? h.creature_interp : 0, filter, dt);
 	if (fight) { // the farthest first
 		static std::vector<Inst> o;
 		static std::vector<std::pair<float, int>> k;
@@ -664,7 +699,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		if (!o.empty()) glNamedBufferSubData(s_inst, 0, o.size() * sizeof(Inst), o.data());
 	} else if (!in.empty()) glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
-	if (!town) compose(b);
+	if (!town) compose(b, filter);
 
 	prof("sprites");
 	const TownLight tl = { night, { sunw.x, sunw.y, sunw.z }, all, { ambient.x, ambient.y, ambient.z }, { town ? b.map->sky[1][0] : 0, town ? b.map->sky[1][1] : 0, town ? b.map->sky[1][2] : 0 } };
@@ -784,6 +819,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	glBindVertexArray(s_vao);
 	scene_uniforms(p_ground, sw, sh, jx, jy, time);
 	glUniform4f(L(p_ground, "u_grid"), gx0, gy0, step, 0);
+	glBindTextureUnit(12, s_comp.tags);
 	glUniform3f(L(p_ground, "u_sunw"), sunw.x, sunw.y, sunw.z);
 	glUniform4fv(L(p_ground, "u_rock"), 1, b.map->rock);
 	glUniform4f(L(p_ground, "u_fight"), (float)b.map->ox, (float)b.map->oy, h.battle_hexes, !fight ? 0.f : b.map->special == 6 ? 2.f : 1.f);
@@ -840,7 +876,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	creature::bind();
 	glUniform1f(L(p_card, "u_nearer"), fight ? 10.f : 0.f);
 	glUniform4f(L(p_card, "u_cardp"), night, h.relief, h.contact, h.lights > 0 ? 1.f : 0.f);
-	glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape);
+	glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape), glBindTextureUnit(12, t_tags);
 	glBindVertexArray(s_vao);
 	auto cards = [&](int mode, int base, int n, int verts) {
 		glUniform1i(L(p_card, "u_mode"), mode), glUniform1i(L(p_card, "u_base"), base);

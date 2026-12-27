@@ -7,7 +7,8 @@ static Track history[capacity];
 static uint32_t arena;
 static int mode;
 static double frameTime = 1.0 / 60;
-static GLuint program, flow, poses;
+static int filter;
+static GLuint program, flow, poses, tags; // (tags: the filter's, of the poses)
 static bool unavailable;
 
 void reset()
@@ -16,10 +17,11 @@ void reset()
 	mode = 0;
 }
 
-void begin(uint32_t map, int setting, float dt)
+void begin(uint32_t map, int setting, int art, float dt)
 {
-	if (map != arena || setting != mode) reset();
+	if (map != arena || setting != mode || art != filter) reset();
 	arena = map;
+	filter = art;
 	mode = setting;
 	if (!mode) return;
 	if (dt > 0) frameTime += .15 * (dt - frameTime);
@@ -58,7 +60,7 @@ static bool init()
 
 void bind()
 {
-	if (poses) glBindTextureUnit(11, poses);
+	if (poses) glBindTextureUnit(11, poses), glBindTextureUnit(13, tags);
 }
 
 static void generate(GLuint atlas, int index, const Track& track, const Crop& area, int step)
@@ -86,6 +88,12 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	glUniform1f(L(program, "phase"), (float)step / track.steps);
 	glDispatchCompute((area.w + 15) / 8, (area.h + 15) / 8, 1);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+	if (!filter) return;
+	if (!tags) {
+		glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &tags);
+		glTextureStorage3D(tags, 1, GL_RGBA8, width, height, capacity);
+	}
+	art_filter(filter, poses, index, 0, 0, area.w + 8, area.h + 8, tags);
 }
 
 void pose(const Spr& s, Inst& sprite, double stamp, double now, GLuint atlas)

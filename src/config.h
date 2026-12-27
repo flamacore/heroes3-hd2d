@@ -31,7 +31,7 @@ struct Config {
 	int creature_interp = 0;
 	float battle_pitch = 47, battle_fov = 66, battle_zoom = 0.82f, battle_tall = 1, battle_grass = 0.99f, battle_hexes = 2;
 	int town = 1;             // towns in 3D
-	int town_filter = 0;      // how the painting is enlarged: 0 FSR 1, 1 Anime4K, 2 ScaleFX
+	int map_filter = 0, battle_filter = 0, town_filter = 0; // how the art is enlarged: 0 FSR 1, 1 Anime4K, 2 ScaleFX
 	float town_sway = 1, town_follow = 1, town_dusk = .7f, town_sun = 0, town_life = 1, town_smoke = 1; // the camera's own movement, and with the mouse; evening on the last days; degrees; birds, snow, dust ..
 	int week = 1;             // the sun moves with the day of the week
 	int rt = 1, rt_shadows = 1, rt_ao = 1, rt_rays = 2;

@@ -48,7 +48,7 @@ void town_draw(const World& w, int what, const TownLight& l, double now);
 
 // art.cpp
 extern const char* ART_FILTER; // before ENLARGE; needs ART, TAG and FILTER: 1 or 2
-bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags); // 1 Anime4K, 2 ScaleFX; layer -1: pic isn't an array
+bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags, int pad = 0); // 1 Anime4K, 2 ScaleFX; layer -1: pic isn't an array; pad: its border is looked at, not written
 
 // nature.cpp
 GLuint nature_program(bool shadow);

@@ -38,9 +38,10 @@ layout(binding = 0) writeonly uniform image2D o;
 uniform ivec4 u_rect; // the picture's place
 uniform int u_layer;  // below 0: in u_pic
 uniform ivec2 u_to;
+uniform int u_pad;
 vec4 prev(ivec2 p) { return texelFetch(u_prev, clamp(p, ivec2(0), u_rect.zw - 1), 0); }
 vec4 prev2(ivec2 p) { return texelFetch(u_prev2, clamp(p, ivec2(0), u_rect.zw - 1), 0); }
-vec4 pic(ivec2 p) { p = u_rect.xy + clamp(p, ivec2(0), u_rect.zw - 1); return u_layer < 0 ? texelFetch(u_pic, p, 0) : texelFetch(u_pics, ivec3(p, u_layer), 0); }
+vec4 pic(ivec2 p) { p = u_rect.xy + clamp(p, ivec2(0), u_rect.zw - 1); return u_layer < 0 ? texelFetch(u_pic, clamp(p, ivec2(0), textureSize(u_pic, 0) - 1), 0) : texelFetch(u_pics, ivec3(p, u_layer), 0); }
 vec3 keyed(ivec2 p) { vec4 c = pic(p); return c.rgb + (1.0 - c.a) * vec3(0.0, 1.0, 1.0); } // where there is nothing: a colour unlike the art's
 vec3 colour(ivec2 p) // ... or its neighbours' colour, or the net draws a line along the outline
 {
@@ -49,10 +50,10 @@ vec3 colour(ivec2 p) // ... or its neighbours' colour, or the net draws a line a
 	return c.rgb / max(c.a, 0.004);
 }
 vec4 pass(ivec2 p);
-void main() { ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (all(lessThan(p, u_rect.zw))) imageStore(o, u_to + p, pass(p)); }
+void main() { ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (all(greaterThanEqual(p, ivec2(u_pad))) && all(lessThan(p, u_rect.zw - u_pad))) imageStore(o, u_to + p, pass(p)); }
 )";
 
-bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags) // (tags: RGBA8, the size of pic)
+bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags, int pad) // (tags: RGBA8, the size of pic)
 {
 	static GLuint prog[2][4], mid[3];
 	static int mw, mh;
@@ -73,7 +74,7 @@ bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GL
 		const GLuint p = prog[f][i];
 		const bool last = i == n - 1;
 		glUseProgram(p);
-		glUniform4i(L(p, "u_rect"), x, y, w, h), glUniform1i(L(p, "u_layer"), layer), glUniform2i(L(p, "u_to"), last ? x : 0, last ? y : 0);
+		glUniform4i(L(p, "u_rect"), x, y, w, h), glUniform1i(L(p, "u_layer"), layer), glUniform2i(L(p, "u_to"), last ? x : 0, last ? y : 0), glUniform1i(L(p, "u_pad"), last ? pad : 0);
 		glBindTextureUnit(0, i > 0 ? mid[i - 1] : 0), glBindTextureUnit(1, i > 1 ? mid[i - 2] : 0);
 		glBindTextureUnit(layer < 0 ? 2 : 3, pic);
 		glBindImageTexture(0, last ? tags : mid[i], 0, GL_FALSE, last ? std::max(layer, 0) : 0, GL_WRITE_ONLY, last ? GL_RGBA8 : GL_RGBA16F);

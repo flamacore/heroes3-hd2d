@@ -5,7 +5,7 @@
 
 namespace creature {
 void reset();
-void begin(uint32_t arena, int mode, float dt);
+void begin(uint32_t arena, int mode, int filter, float dt); // (filter: art.cpp's)
 void pose(const Spr& s, Inst& sprite, double stamp, double now, GLuint atlas);
 void bind();
 

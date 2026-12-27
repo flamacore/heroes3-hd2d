@@ -579,6 +579,11 @@ vec4 atlas(vec2 t) {
 	if (v_c.z < 0.0) return textureLod(u_pose, vec3(t / vec2(textureSize(u_pose, 0).xy), -v_c.z - 1.0), 0.0);
 	return textureLod(u_atlas, vec3(t / 4096.0, v_c.z), 0.0);
 }
+#ifdef FILTER
+layout(binding = 12) uniform sampler2DArray u_tags;
+layout(binding = 13) uniform sampler2DArray u_ptags;
+vec4 TAG(ivec2 p) { return v_c.z < 0.0 ? texelFetch(u_ptags, ivec3(p, int(-v_c.z - 1.0)), 0) : texelFetch(u_tags, ivec3(p, int(v_c.z + 0.5)), 0); }
+#endif
 )";
 static const char* CARD_FS = R"(
 noperspective in vec2 v_uv;
