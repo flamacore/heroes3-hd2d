@@ -817,28 +817,46 @@ out vec4 o;
 void main() {
 	vec2 p = v_uv + u_jit;
 	vec2 d = 0.65 / vec2(textureSize(u_base, 0));
-	vec3 base = 0.25 * (texture(u_base, p+d).rgb + texture(u_base, p-d).rgb +
-		texture(u_base, p+vec2(d.x,-d.y)).rgb + texture(u_base, p+vec2(-d.x,d.y)).rgb);
-	float lum = dot(base, vec3(0.25, 0.5, 0.25));
+	vec2 e = vec2(d.x,-d.y);
+	vec3 a = texture(u_base,p+d).rgb, b = texture(u_base,p-d).rgb;
+	vec3 f = texture(u_base,p+e).rgb, g = texture(u_base,p-e).rgb;
+	vec3 base = .25 * (a+b+f+g);
+	vec3 center = texture(u_base,p).rgb;
+	float lum = dot(base, vec3(.25,.5,.25));
 	vec3 c = texture(u_src, v_uv).rgb;
 	float k = u_cur.w;
-	// Bound single-frame flashes even on a camera cut. Keep high-contrast edges.
-	c = mix(c, clamp(c, base - 0.42, base + 0.42), k);
-	o = vec4(c, lum);
-	if (u_cur.z < 0.5) return;
-	float z = texture(u_depth, p).r;
-	vec2 prev = prevUV(v_uv, z);
-	// A frame change invalidates the whole sprite. Retain camera reprojection
-	// only where the underlying pixels still match the previous luminance.
-	vec2 mv = texture(u_motion, v_uv).xy;
-	bool changed = u_cur.x > .5 && all(greaterThan(mv, vec2(7.9)));
-	if (changed) prev -= mv;
-	if (any(lessThan(prev, vec2(0))) || any(greaterThan(prev, vec2(1)))) return;
-	vec4 old = texture(u_hist, prev);
-	float motion = length((prev - v_uv) * vec2(textureSize(u_base, 0)));
-	float keep = (1.0 - smoothstep(0.035, 0.14, abs(lum - old.a))) * (1.0 - smoothstep(0.1, 3.0, motion));
-	if (changed) keep *= .86 * (1. - smoothstep(.012, .045, abs(lum - old.a)));
-	o.rgb = mix(c, old.rgb, min(k, 0.94) * keep);
+	// Restore source contours selectively where reconstruction disagrees.
+	vec3 span = max(max(a,b),max(f,g)) - min(min(a,b),min(f,g));
+	float edge = smoothstep(.10,.45,max(length(span),length(center-base)));
+	float mismatch = smoothstep(.08,.38,length(c-center));
+	c = mix(c, clamp(c, base - .42, base + .42), k);
+	c = mix(c, center, .55*k*edge*mismatch);
+	o = vec4(c,lum);
+	if (u_cur.z < .5) return;
+	vec2 mv;
+	vec2 prev = prevUV(v_uv, texture(u_depth,p).r, mv);
+	if (any(lessThan(prev,vec2(0))) || any(greaterThan(prev,vec2(1)))) return;
+	vec2 sizePx = vec2(textureSize(u_base,0));
+	// Reject changed poses (sentinel vectors) and fast independent movement.
+	float speed = length(mv*sizePx);
+	if (speed >= 4.) return;
+	float pan = length((prev-v_uv-mv)*sizePx);
+	vec4 old = texture(u_hist,prev);
+	float moving = smoothstep(.05,1.,max(speed,pan));
+	float keep = (1.-smoothstep(.05,4.,speed)) * (1.-smoothstep(4.,20.,pan));
+	float delta = abs(lum-old.a);
+	keep *= 1.-smoothstep(.035,.14,delta*(1.+moving));
+	if (keep <= 0.) return;
+	if (moving > 0.) {
+		// Clip reprojected colours at newly exposed edges, including equal-luma changes.
+		vec2 px = 1./vec2(textureSize(u_src,0));
+		vec3 l = texture(u_src,v_uv-vec2(px.x,0)).rgb, r = texture(u_src,v_uv+vec2(px.x,0)).rgb;
+		vec3 t = texture(u_src,v_uv-vec2(0,px.y)).rgb, h = texture(u_src,v_uv+vec2(0,px.y)).rgb;
+		vec3 lo = min(c,min(min(l,r),min(t,h))), hi = max(c,max(max(l,r),max(t,h)));
+		keep *= 1.-moving*mix(.24,1.,smoothstep(.10,.36,length(old.rgb-c)));
+		old.rgb = mix(old.rgb,clamp(old.rgb,lo-.025,hi+.025),moving);
+	}
+	o.rgb = mix(c,old.rgb,min(k,.94)*keep);
 }
 )";
 

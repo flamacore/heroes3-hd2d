@@ -8,6 +8,7 @@ static H3rtShared* s_sh;
 static HANDLE s_map, s_go, s_ack, s_proc;
 static bool s_dead;
 static bool retried;
+static bool neuralActive, neuralFallback; // session only, leave the saved preference intact
 static ULONGLONG retryAt;
 static std::string s_status = "Off";
 static uint32_t s_frame;
@@ -28,6 +29,8 @@ const char* rt_status()
 	if (s_sh && !s_dead && s_sh->status && cfg.dlss && cfg.upscaler && !rt_dlss(cfg.upscaler) && s_asked != cfg.upscaler) // the player's choice isn't what runs
 		return rt_offer() == 2 ? "AMD FSR can't run yet: its files are missing" : rt_offer() == 1 ? "NVIDIA DLSS can't run yet: its file is missing"
 			: cfg.upscaler == 2 ? "AMD FSR can't run here" : "NVIDIA DLSS can't run here: it needs an RTX card";
+	if (neuralFallback && !s_dead && cfg.dlss && cfg.dlss5 && rt_dlss(cfg.upscaler) == 1)
+		return "Standard DLSS after helper failure (this session)";
 	return s_status.c_str();
 }
 int rt_offer()
@@ -222,6 +225,11 @@ static bool import_images()
 
 static void helper_lost(const char* why)
 {
+	if (neuralActive) {
+		neuralFallback = true;
+		neuralActive = false;
+		logf("DLSS 5 disabled for this session after helper failure");
+	}
 	die(why);
 	SetEvent(s_go);
 	if (!retried) {
@@ -345,7 +353,8 @@ bool rt_present(GLuint color_fbo, GLuint guide_fbo, GLuint target_fbo, int which
 	f.jitter[0] = jx, f.jitter[1] = jy;
 	f.reset = reset;
 	f.dlss = which;
-	f.dlss5 = dlss5;
+	neuralActive = dlss5 && which == 1 && !neuralFallback;
+	f.dlss5 = neuralActive;
 	memcpy(f.nr, nr, sizeof f.nr);
 	f.fov_y = fov_y, f.dt_ms = dt_ms;
 	static H3rtFrame was;

@@ -799,14 +799,19 @@ uniform vec2 u_jit;   // this picture's jitter (uv)
 uniform vec4 u_cur;   // y history valid, w blend
 uniform vec4 u_peye, u_pcam, u_eye2, u_cam2; // last and this camera: position; sin, cos, focal, yaw
 uniform sampler2D u_motion; // the things' own moves
-vec2 prevUV(vec2 uv, float z)
+vec2 prevUV(vec2 uv, float z, out vec2 own)
 {
+	own = vec2(0);
 	vec3 p = viewPos(uv, z > 0.0 ? z : 20000.0);
 	vec3 w = turn(u_eye2.xyz + turn(vec3(p.x, -p.y * u_cam2.x - p.z * u_cam2.y, p.y * u_cam2.y - p.z * u_cam2.x), -u_cam2.w) - u_peye.xyz, u_pcam.w);
 	vec3 e = vec3(w.x, -w.y * u_pcam.x + w.z * u_pcam.y, -w.y * u_pcam.y - w.z * u_pcam.x);
 	if (e.z <= 1.0) return vec2(-1.0);
 	ivec2 msz = textureSize(u_motion, 0);
-	vec2 own = texelFetch(u_motion, clamp(ivec2((uv + u_jit) * vec2(msz)), ivec2(0), msz - 1), 0).xy;
+	own = texelFetch(u_motion, clamp(ivec2((uv + u_jit) * vec2(msz)), ivec2(0), msz - 1), 0).xy;
 	return e.xy / e.z * u_pcam.z / u_game.xy + 0.5 + own;
+}
+vec2 prevUV(vec2 uv, float z) {
+	vec2 own;
+	return prevUV(uv, z, own);
 }
 )";
