@@ -235,11 +235,57 @@ static int vent_of(const Def* d) // 1 + which of VENTS; 0: no volcano, or with t
 	if (fresh) for (const Vent& v : VENTS) if (!_strnicmp(d->name, v.name, 12)) it->second = 1 + int(&v - VENTS);
 	return it->second;
 }
-static const Img* image(const Def* d, int g, int f, int flag)
+static int idle_frames(const Def* d, int native)
+{
+	if (!era_loaded() || native < 2 || native > 512) return native;
+	static std::unordered_map<uint64_t, int> counts;
+	auto [it, first] = counts.try_emplace(name_key(d) ^ (uint64_t(native) << 48), native);
+	if (first && era_complete(d->name, 0, native)) {
+		while (it->second < 512 && era_has(d->name, 0, it->second)) ++it->second;
+	}
+	return it->second;
+}
+
+static const Img* image(const Def* d, int g, int f, int flag, bool mapStack = false, int loopCount = 0)
 {
 	const int vent = vent_of(d);
-	const uint64_t k = name_key(d) * 31 + ((uint64_t)(vent != 0) << 40 | (uint64_t)g << 24 | (uint64_t)f << 8 | (uint8_t)(flag + 4));
+	const uint64_t k = name_key(d) * 31 + ((uint64_t)mapStack << 41 | (uint64_t)(vent != 0) << 40 | (uint64_t)g << 24 | (uint64_t)f << 8 | (uint8_t)(flag + 4));
 	if (auto it = s_img.find(k); it != s_img.end()) return &it->second;
+	if (mapStack && era_loaded()) {
+		static std::unordered_map<uint64_t, bool> s_quality;
+		auto [it, first] = s_quality.try_emplace(k - (uint64_t(f) << 8), 0);
+		if (first) it->second = era_complete(d->name, g, loopCount ? loopCount : frames(d, g));
+		const int quality = it->second;
+		EraSprite hd;
+		EraFrame art{d->name, g, f, 0, 0};
+		if (quality && art.readSprite(hd)) {
+			Img m;
+			m.hdStack = true;
+			m.w = hd.w;
+			m.h = hd.h;
+			// Center the replacement canvas horizontally and keep its bottom on the tile.
+			m.ox = hd.x + (int(d->w) - hd.width) / 2;
+			m.oy = hd.height - hd.y - hd.h;
+			place(m.w + 2, m.h + 2, m);
+			SprUpload up{m.u, m.v, uint16_t(m.w+2), uint16_t(m.h+2), m.layer,
+				std::vector<uint32_t>((m.w+2)*(m.h+2))};
+			++m.u; ++m.v;
+			auto& mask = s_masks[pic_key(m.u, m.v, m.layer)];
+			mask.assign(hd.pixels.size(), false);
+			for (int y = 0; y < hd.h; ++y) for (int x = 0; x < hd.w; ++x) {
+				const int at = y*hd.w + x;
+				const uint32_t c = hd.pixels[at];
+				// Ignore baked shadows, including resampled black specks.
+				if ((c >> 24) < 160 || (!(c & 0xffffff) && (c >> 24) < 224)) continue;
+				mask[at] = true;
+				up.px[(y+1)*up.w + x+1] = c | 0xff000000u;
+			}
+			std::lock_guard<std::mutex> l(s_mx);
+			s_up.push_back(std::move(up));
+			return &(s_img[k] = m);
+		}
+	}
+	if (mapStack) f %= frames(d, g); // never index a native DEF with an extended HD frame
 	const DefFrame* q = d->group[g]->f[f];
 	Img m;
 	std::vector<uint8_t> px;
@@ -279,7 +325,7 @@ static const Img* image(const Def* d, int g, int f, int flag)
 			up.px[(size_t)(y + 1) * up.w + x + 1] = c, mask[(size_t)y * m.w + x] = true;
 			if (p != 5 && glows(c)) m.ex += m.ox + x, m.ey += m.oy + m.h - 1 - y, m.emit++, sum[0] += c & 255, sum[1] += c >> 8 & 255, sum[2] += c >> 16 & 255;
 		}
-	EraFrame{d->name, g, f, q->W, q->H}.paint(up.px.data() + up.w + 1,
+	if (!mapStack) EraFrame{d->name, g, f, q->W, q->H}.paint(up.px.data() + up.w + 1,
 		m.ox, q->y + y0, m.w, m.h, up.w, flag >= -1 ? px.data() + y0 * q->w + x0 : nullptr, q->w);
 	if (m.emit) {
 		m.ex /= m.emit, m.ey /= m.emit;
@@ -651,9 +697,11 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 
 	std::vector<Spr> list;
 	std::vector<Key> order;
-	auto put = [&](const Def* d, int g, int f, int flag, const Type* t, float x, float y, int fxs, int type, uint32_t uid, Key k, const Def* body = nullptr) {
+	auto put = [&](const Def* d, int g, int f, int flag, const Type* t, float x, float y, int fxs, int type, uint32_t uid, Key k, const Def* body = nullptr, int idleCount = 0) {
 		if (!is_def(d) || !frames(d, g)) return;
-		const Img* i = image(d, g, f % frames(d, g), flag);
+		const bool unit = type == 54 || (type == 0x22 && !(uid & 3));
+		const int count = idleCount ? idleCount : frames(d, g);
+		const Img* i = image(d, g, f % count, flag, unit, count);
 		if (!i->w) return;
 		bool known = false; // (nothing of it explored: not there, not even its shadow)
 		for (int ty = (int)floorf((y - i->oy - i->h) / 32); ty <= (int)floorf((y - i->oy - 1) / 32) && !known; ty++)
@@ -662,7 +710,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		if (!known) return;
 		Spr s = { x, y, i->u, i->v, i->w, i->h, i->ox, i->oy, i->layer, (uint8_t)fxs, (uint16_t)shape_for(is_def(body) && frames(body, g) ? body : d, g, t), (uint16_t)type, uid, i->ex, i->ey, i->emit, i->glow, x + d->w / 2.f };
 		s.ay = y - s_shape[t ? s.shape : shape_for(is_def(body) ? body : d, 0, nullptr)].foot, s.vent = (uint8_t)vent_of(d);
-		const int count = frames(d, g);
+		s.hdStack = i->hdStack;
 		// Both windmill variants share an eight-frame quarter turn.
         const bool mill = type == 112 || !_strnicmp(d->name,"avmwnd",6) || !_strnicmp(d->name,"avmwms",6);
         if (count > 1 && (type == 53 || (type >= 88 && type <= 90))) {
@@ -743,11 +791,16 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 					flag = ex >= 0 && ey >= 0 && ex < map.w && ey < map.h ? ((int(__fastcall*)(const Tile*))0x40fc80)(&tiles[(size_t)ey * map.w + ex]) : -1;
 				}
 				}
-				const int n = std::max(frames(d), 1);
-				const int f = i == *(uint32_t*)(adv + 0x218) ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((o.anim + counter) % n);
+				const int native = std::max(frames(d), 1);
+				// Idle stacks of the same creature share a pose clock. Keep scripted
+				// actions and the staggered timing of scenery under game control.
+				const bool action = i == *(uint32_t*)(adv + 0x218);
+				const int n = ty.type == 54 && !action ? idle_frames(d, native) : native;
+				const uint32_t phase = ty.type == 54 ? 0u : o.anim;
+				const int f = action ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((phase + counter) % n);
 				const size_t from = list.size();
 				const bool flat = ty.flat != 0 || is_ground_decal(ty);
-				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 });
+				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 }, nullptr, n);
 				if (list.size() > from) slot[i] = (uint32_t)from;
 				after();
 			}

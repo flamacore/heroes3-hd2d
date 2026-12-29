@@ -26,6 +26,7 @@ struct Spr {
 	uint32_t creature_def;
 	uint16_t group, frame, frame_count;
 	bool adventure;
+	bool hdStack;
     bool windmill;
     // Fixed building silhouette, in atlas coordinates. Layer plus one, zero if absent.
     uint16_t baseU, baseV, baseLayer;
@@ -132,7 +133,7 @@ constexpr uint32_t KEY = 0xff00ff; // in the game's picture: the map goes here (
 constexpr int ATLAS = 4096, ATLAS_LAYERS = 3, MAX_SHAPES = 2048;
 
 // record.cpp
-struct Img { uint16_t u = 0, v = 0, w = 0, h = 0; int16_t ox = 0, oy = 0; uint8_t layer = 0; float ex = 0, ey = 0, emit = 0; uint32_t glow = 0; }; // in the atlas; ox .. glow: as in Spr
+struct Img { uint16_t u = 0, v = 0, w = 0, h = 0; int16_t ox = 0, oy = 0; uint8_t layer = 0; float ex = 0, ey = 0, emit = 0; uint32_t glow = 0; bool hdStack = false; }; // in the atlas; ox .. glow: as in Spr
 Img atlas_add(const uint32_t* px, int w, int h); // premultiplied ABGR, from the top
 int shape_add(const Shape& s);             // its number, for shape_live
 inline int shape_slot(int n) { return n % 2048; }

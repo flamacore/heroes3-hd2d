@@ -36,7 +36,7 @@ struct Track {
 	int advance(const Spr& s, int mode, double stamp, double now, double frameTime)
 	{
 		seen = true;
-		const bool same = s.creature_def == to.creature_def && s.group == to.group && s.frame_count == to.frame_count
+		const bool same = s.hdStack == to.hdStack && s.creature_def == to.creature_def && s.group == to.group && s.frame_count == to.frame_count
 			&& !((s.fx ^ to.fx) & 128) && fabsf(s.ax - to.ax) + fabsf(s.ay - to.ay) < 90;
 		const bool newPic = pic_key(s.u, s.v, s.layer) != pic_key(to.u, to.v, to.layer);
 		if (!same || s.frame != to.frame || newPic) {

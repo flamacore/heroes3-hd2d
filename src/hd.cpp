@@ -673,7 +673,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		if (s.uid) {
 			const uint32_t pic = pic_key(s.u, s.v, s.layer);
 			if (auto it = s_drawn.find(s.uid); it != s_drawn.end()) {
-				mx = px - it->second.x, my = py - it->second.y, fresh = fight && pic != it->second.pic;
+				mx = px - it->second.x, my = py - it->second.y, fresh = (fight || (!town && s.adventure && s.type == 54)) && pic != it->second.pic;
 				if (fabsf(mx) + fabsf(my) > 80) mx = my = 0, fresh = 1;
 			}
 			drawn[s.uid] = { px, py, pic };
@@ -800,7 +800,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			raster = in;
 			// Give roaming stacks first access to the finite pose cache on crowded maps.
 			for (int pass = 0; pass < 2; ++pass) for (int i = 0; i < nd + nc; ++i) {
-				if ((b.spr[i].type == 54) != (pass == 0)) continue;
+				if ((b.spr[i].type == 54 || b.spr[i].hdStack) != (pass == 0)) continue;
 				creature::pose(b.spr[i], raster[i], b.t, now, t_atlas);
 				if (g_test && pass == 0 && raster[i].c[2] < 0) LOGONCE("Map creature interpolated, uid %x", b.spr[i].uid);
 			}
