@@ -20,7 +20,7 @@ This is my own fan project. None of them made it or endorse it, so please bring 
 
 **Complete and Horn of the Abyss**
 
-1. You need [HD Mod](https://sites.google.com/site/heroes3hd/eng/download) in your game folder. It's free. With Horn of the Abyss you have it if there is a `h3hota HD.exe`.
+1. You need [HD Mod](https://sites.google.com/site/heroes3hd/eng/download) in your game folder. It's free. With Horn of the Abyss you have it if there is a `HD_Launcher.exe`.
 2. Download **[heroes3-hd2d-setup.exe](https://github.com/flamacore/heroes3-hd2d/releases/latest/download/heroes3-hd2d-setup.exe)**, start it and click *Install*. It finds the game by itself.
 3. Play as always. Complete starts with `HD_Launcher.exe`.
 
@@ -63,9 +63,10 @@ The biggest ones since the first release:
 - Creatures, heroes, flags and buildings can move more smoothly, with poses worked out between the original ones.
 - For slower cards: an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
 - New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
+- Rivers flow into the sea in one piece, narrow streams have water in them, and the airships of _Horn of the Abyss_ look and fly as they should.
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
-- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. In battles the mouse picks the hex under it, as in the original game.
+- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss, and _Wake of Gods_ has its own version in ERA's Mod Browser.
 - DLSS and AMD FSR come with one click in the settings.
