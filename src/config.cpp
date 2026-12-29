@@ -38,6 +38,7 @@ const Opt OPTS[] = {
 	F(tall, "Height of things", "1: as the artists drew them", .6f, 1.4f),
 	H("Battles"),
 	I(battle, "Battles in 3D", "Off: the game's own picture", 0, 1, nullptr),
+	I(battle_aim, "Mouse points at", "Hexes: the one under the cursor, as in the original game. Creatures: their whole body, also where it hides the hexes behind it", 0, 1, "Hexes\0Creatures\0"),
 	I(creature_interp, "Creature animation", "Adds poses between creature frames without changing combat speed. Adaptive follows the render frame rate.", 0, 3, "Off\0" "2x\0" "4x\0Adaptive\0"),
 	I(mod_fields, "Battlefields of mods", "On: with the background their artists painted. Off: our own land grows around them", 0, 1, nullptr),
 	I(battle_filter, "Art filter", "How the creatures, the obstacles and the ground are enlarged", 0, 6, "Default\0" "Hermite\0ScaleFX\0Linear Sharper\0Cubic\0Lanczos\0super-xBR\0"),

@@ -36,6 +36,7 @@ struct Config {
 	float cloud_height = 70, cloud_light = 1, cloud_speed = 1; // over what isn't explored
 	float volcano = 1.1f, volcano_height = 1.27f, volcano_width = 0.64f, volcano_puffs = 1.11f, volcano_speed = 0.92f, volcano_wind = 1.52f, volcano_glow = 1.77f; // the clouds out of the craters
 	int battle = 1;           // battles in 3D
+	int battle_aim = 0;       // the mouse means 0 the hex it is over, 1 the creature whose body it is over
 	int mod_fields = 1;       // a mod's battlefield has its own painting around it
 	int creature_interp = 0;
 	float battle_pitch = 47, battle_fov = 66, battle_zoom = 0.82f, battle_tall = 1, battle_grass = 0.99f, battle_hexes = 2;

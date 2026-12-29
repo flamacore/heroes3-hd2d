@@ -80,6 +80,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Camera | `zoom` | 1.06 | 0.6 to 3 | Zoom. The mouse wheel over the map |
 | Camera | `tall` | 1.09 | 0.6 to 1.4 | Height of things. 1: as the artists drew them |
 | Battles | `battle` | 1 | 0 or 1 | Battles in 3D. Off: the game's own picture |
+| Battles | `battle_aim` | 0 | 0 hexes, 1 creatures | Mouse points at. Hexes: the one under the cursor, as in the original game. Creatures: their whole body, also where it hides the hexes behind it |
 | Battles | `creature_interp` | 0 | 0 off, 1 2x, 2 4x, 3 adaptive | Creature animation. Poses between the drawn ones, worked out on the graphics card; adaptive follows the frame rate |
 | Battles | `battle_filter` | 0 | 0 default, 1 hermite, 2 scalefx, 3 linear sharper, 4 cubic, 5 lanczos, 6 super-xbr | Art filter. How the creatures, the obstacles and the ground are enlarged |
 | Battles | `battle_pitch` | 47 | 15 to 75 | Camera angle. Middle mouse button turns the view, twice puts it back; the wheel zooms |

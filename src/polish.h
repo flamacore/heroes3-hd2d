@@ -42,6 +42,7 @@ constexpr Translation text[] = {
 	{"Battles", u8"Bitwy"},
 	{"battle", u8"Bitwy w 3D", u8"Wyłącz, aby przywrócić oryginalny widok bitwy."},
 	{"mod_fields", u8"Pola bitew z modów", u8"Zachowuje oryginalne tło pola bitwy z moda. Po wyłączeniu gra dorysowuje otoczenie."},
+	{"battle_aim", u8"Mysz wskazuje", u8"Pola: to pod kursorem, jak w oryginalnej grze. Stworzenia: całą ich sylwetkę, także tam, gdzie zasłania pola za nią.", u8"Pola\0Stworzenia\0"},
 	{"creature_interp", u8"Animacje stworzeń", u8"Dodaje klatki pośrednie bez przyspieszania walki. Tryb adaptacyjny dopasowuje ich liczbę do wydajności.", animation},
 	{"battle_filter", u8"Filtr grafiki", u8"Sposób powiększania stworzeń, przeszkód i terenu.", filters},
 	{"battle_pitch", u8"Kąt kamery", u8"Środkowy przycisk myszy obraca widok. Kliknij go dwukrotnie, aby przywrócić widok. Kółko zmienia przybliżenie."},

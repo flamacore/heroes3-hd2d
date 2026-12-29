@@ -781,15 +781,15 @@ void battle_picture(std::vector<uint32_t>& px, int w, int h)
 }
 
 static void hex_middle(int n, float& x, float& y) { x = OX + n % 17 * 44 + (n / 17 & 1 ? 0 : 22) + 36.f, y = OY + n / 17 * 42 + 112.f; }
-// The heroes at the edge can be clicked. And a creature's body means the creature: from our low camera it hides three rows of
-// hexes, the ground seen beside it doesn't. Left, right, top and bottom of the body are those of its hex: the side to attack from.
+// The heroes at the edge can be clicked. And with battle_aim a creature's body means the creature: our low camera hides three rows of
+// hexes behind it, the ground seen beside it doesn't. Left, right, top and bottom of the body are those of its hex: the side to attack from.
 static bool body_hit(const World& w, const Camera& c, float u, float v, float& x, float& y)
 {
 	float best = 1e9f;
 	const float gx = x, gy = y;
 	for (const Spr& s : w.spr) {
 		const char* st = s.uid >= 0x30000 && s.uid < 0x30000 + 42 * 8 && !(s.fx & FX_FLAT) ? CM + 0x54cc + (s.uid - 0x30000) / 8 * 0x548 : nullptr;
-		if (s.type != 1 && (!st || *(int*)(st + 0x4c) <= 0 || *(uint32_t*)(st + 0x38) >= 187 || st == *(char**)(CM + 0x132c8))) continue; // (not the one whose turn it is: it would hide where it can go)
+		if (s.type != 1 && (!cfg.battle_aim || !st || *(int*)(st + 0x4c) <= 0 || *(uint32_t*)(st + 0x38) >= 187 || st == *(char**)(CM + 0x132c8))) continue; // (not the one whose turn it is: it would hide where it can go)
 		float side, up, t;
 		if (!camera_on_thing(c, s.ax, s.ay, 0, u, v, side, up, t)) continue;
 		const float px = s.ax + side - s.x, py = s.y - (s.ay - up) - s.oy; // in the picture, from its lower left
