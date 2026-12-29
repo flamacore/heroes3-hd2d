@@ -9,7 +9,7 @@ Wake of Gods (ERA): it is a mod there, see https://github.com/flamacore/heroes3-
 For the others you need one of these. Start the game once with HD Mod before you go on.
   - Heroes III Complete with HD Mod installed into its folder, which is free:
     https://sites.google.com/site/heroes3hd/eng/download
-  - Horn of the Abyss: the game folder has "h3hota HD.exe" in it
+  - Horn of the Abyss: the game folder has "h3hota.exe" and "HD_Launcher.exe" in it
 
 Install
 1. Close the game. If there is a ddraw.dll in the game folder already (from another
@@ -21,7 +21,7 @@ Install
        <Graphics.v2.Mode> = 5
    and make it 4. That is HD Mod's 32-bit DirectDraw, which is where this renderer
    takes over.
-4. Start the game as usual ("h3hota HD.exe"; Complete: HD_Launcher.exe).
+4. Start the game as usual (with HD Mod: "h3hota HD.exe", or HD_Launcher.exe).
 5. DLSS (NVIDIA RTX cards) or AMD FSR (other cards), optional: press Ctrl+O in the game
    and click the button at the top. It gets the files from NVIDIA's or AMD's GitHub page.
    By hand, into the game folder:

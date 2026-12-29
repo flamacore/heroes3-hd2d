@@ -17,7 +17,7 @@
 typedef std::wstring S;
 
 static const wchar_t *NAME = L"Heroes3D", *KEPT = L".before-hd";
-static const struct Game { const wchar_t *exe, *plain, *ini, *ini0; } GAMES[] = { // what HD Mod makes of each, and its settings; one folder can hold them all
+static const struct Game { const wchar_t *exe, *plain, *ini, *ini0; } GAMES[] = { // what HD Mod makes of each (its usual name: the player can choose another), and its settings; one folder can hold them all
 	{ L"\\h3hota HD.exe", L"\\h3hota.exe", L"\\_HD3_Data\\Settings\\hota.ini", L"\\_HD3_Data\\Settings\\#default#hota.ini" }, // Horn of the Abyss
 	{ L"\\h3era HD.exe", L"\\h3era.exe", L"\\_HD3_Data\\Settings\\era.ini", L"\\_HD3_Data\\Settings\\#default#era.ini" }, // Wake of Gods: ERA
 	{ L"\\_HD3_Data\\Heroes3.exe", L"\\Heroes3.exe", L"\\_HD3_Data\\Settings\\sod.ini", L"\\_HD3_Data\\Settings\\#default#sod.ini" }, // Complete, Shadow of Death: HD Mod's own copy of the game, only its launcher starts it
@@ -46,7 +46,7 @@ static S why() // the last error, in words
 }
 static const Game* game_in(const S& d, const Game* g = GAMES) // the first of them there, from g on
 {
-	for (; g < std::end(GAMES); g++) if (there(d + g->exe) && (there(d + g->ini) || (there(d + g->ini0) && (g != COMPLETE || (there(d + LAUNCHER) && !there(d + GAMES[0].plain) && !there(d + GAMES[1].plain)))))) return g; // (HD Mod's copy of Complete is in every folder: beside the others it counts once it was played)
+	for (; g < std::end(GAMES); g++) if ((there(d + g->exe) || (g != COMPLETE && there(d + g->plain) && there(d + LAUNCHER))) && (there(d + g->ini) || (there(d + g->ini0) && (g != COMPLETE || (there(d + LAUNCHER) && !there(d + GAMES[0].plain) && !there(d + GAMES[1].plain)))))) return g; // (HD Mod's copy of Complete is in every folder: beside the others it counts once it was played)
 	return nullptr;
 }
 static bool is_in(const S& d) // ours, not another wrapper's ddraw.dll
@@ -138,14 +138,24 @@ static bool rtx()
 	for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &d, 0); i++) if (StrStrIW(d.DeviceString, L"NVIDIA") && StrStrIW(d.DeviceString, L"RTX")) return true;
 	return false;
 }
-static bool running(const S& d) // Windows lets nobody write to a program that is running
+static bool running(const S& d) // any program in there but this one, as the game can have any name: Windows lets nobody write to one that is running
 {
-	for (const wchar_t* n : { GAMES[0].exe, GAMES[0].plain, GAMES[1].exe, GAMES[1].plain, GAMES[2].exe, GAMES[2].plain, L"\\h3rt.exe", LAUNCHER }) {
-		HANDLE h = CreateFileW((d + n).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-		if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-		else if (GetLastError() == ERROR_SHARING_VIOLATION) return true;
+	bool r = false;
+	wchar_t me[MAX_PATH * 4];
+	GetModuleFileNameW(nullptr, me, MAX_PATH * 4);
+	for (const S& p : { d, d + DATA }) {
+		WIN32_FIND_DATAW f;
+		HANDLE q = FindFirstFileW((p + L"\\*.exe").c_str(), &f);
+		if (q == INVALID_HANDLE_VALUE) continue;
+		do {
+			if (!_wcsicmp(f.cFileName, wcsrchr(me, '\\') + 1)) continue;
+			HANDLE h = CreateFileW((p + L"\\" + f.cFileName).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+			if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+			else r |= GetLastError() == ERROR_SHARING_VIOLATION;
+		} while (!r && FindNextFileW(q, &f));
+		FindClose(q);
 	}
-	return false;
+	return r;
 }
 
 // ---------------------------------------------------------------- the work: "" or what went wrong
@@ -302,10 +312,10 @@ static int work(const S& d, bool in, bool dlss, const S& url, bool raised) // 0:
 {
 	const Game* game = game_in(d);
 	if (!game) {
-		const wchar_t* half = there(d + GAMES[0].plain) ? L"Horn of the Abyss is there, but HD Mod has not been set up yet: \"h3hota HD.exe\" is missing." : there(d + GAMES[1].plain) ? L"Wake of Gods is there, but HD Mod has not been set up yet: \"h3era HD.exe\" is missing." : nullptr;
-		say(half || there(d + COMPLETE->plain) ? L"HD Mod is missing" : L"That is not the game's folder", half ? S(half) + L" Start HD_Launcher.exe in that folder once, then run this again."
+		const wchar_t* half = there(d + GAMES[0].plain) ? L"Horn of the Abyss" : there(d + GAMES[1].plain) ? L"Wake of Gods" : there(d + COMPLETE->plain) ? L"The game" : nullptr;
+		say(half ? L"HD Mod is missing" : L"That is not the game's folder", half && there(d + LAUNCHER) ? S(half) + L" is there, but HD Mod has not been set up yet. Start HD_Launcher.exe in that folder once, then run this again."
 			: there(d + L"\\HOMM3 2.0.exe") ? L"This is Ubisoft's HD Edition. HD Mod, which this needs, doesn't run on it. The Complete edition from GOG works."
-			: there(d + COMPLETE->plain) ? L"The game is there, but it needs HD Mod as well. That is free: <a href=\"https://sites.google.com/site/heroes3hd/eng/download\">HD Mod's download page</a>.\n\nInstall it into this folder, then run this again."
+			: half ? S(half) + L" is there, but it needs HD Mod as well. That is free: <a href=\"https://sites.google.com/site/heroes3hd/eng/download\">HD Mod's download page</a>.\n\nInstall it into this folder, then run this again."
 			: L"It needs Heroes III Complete with <a href=\"https://sites.google.com/site/heroes3hd/eng/download\">HD Mod</a>, which is free: the folder with \"HD_Launcher.exe\" in it. <a href=\"https://h3hota.com/en/download\">Horn of the Abyss</a> and Wake of Gods (the ERA package) work too.", TD_WARNING_ICON);
 		return 1;
 	}
@@ -322,7 +332,7 @@ static int work(const S& d, bool in, bool dlss, const S& url, bool raised) // 0:
 	while (running(d)) {
 		if (s_quiet) { say(L"The game is running.", L"", nullptr); return 1; }
 		Ask a;
-		a.title = L"Heroes III is running", a.text = L"Close the game and its launcher first, then go on.", a.icon = TD_WARNING_ICON, a.close = TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON;
+		a.title = L"Heroes III is running", a.text = L"Close the game, its launcher and its map editor first, then go on.", a.icon = TD_WARNING_ICON, a.close = TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON;
 		if (a.show() != IDRETRY) return 1;
 	}
 	if (!may_write(d) && !raised && !s_quiet) { // Program Files: again, as administrator
@@ -358,7 +368,7 @@ static int work(const S& d, bool in, bool dlss, const S& url, bool raised) // 0:
 		a.foot = L"To take it out again, run this file once more.";
 		if (!raised) a.links = { { 100, L"Play now" } };
 	} else a.title = L"Removed", a.text = L"The game is as it was before. Your saves were never touched.";
-	if (a.show() == 100) ShellExecuteW(nullptr, L"open", (d + (game == COMPLETE ? LAUNCHER : game->exe)).c_str(), nullptr, d.c_str(), SW_SHOWNORMAL);
+	if (a.show() == 100) ShellExecuteW(nullptr, L"open", (d + (game == COMPLETE || !there(d + game->exe) ? LAUNCHER : game->exe)).c_str(), nullptr, d.c_str(), SW_SHOWNORMAL);
 	return 0;
 }
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
