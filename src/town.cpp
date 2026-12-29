@@ -1162,9 +1162,7 @@ static const TownLand* s_up_land;
 
 static GLuint texture2d(GLenum f, int w, int h, int layers = 0)
 {
-	GLuint t;
-	glCreateTextures(layers ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, 1, &t);
-	if (layers) glTextureStorage3D(t, 1, f, w, h, layers); else glTextureStorage2D(t, 1, f, w, h);
+	const GLuint t = gl_texture(layers ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, f, w, h, std::max(layers, 1));
 	glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, GL_LINEAR), glTextureParameteri(t, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTextureParameteri(t, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTextureParameteri(t, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	return t;

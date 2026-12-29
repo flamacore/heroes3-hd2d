@@ -33,6 +33,32 @@ struct PendingPng { size_t bytes; std::function<void()> write; };
 static std::deque<PendingPng> s_pngs;
 static size_t s_pendingBytes;
 
+bool gl_has(GLuint t) { GLint w = 0; glGetTextureLevelParameteriv(t, 0, GL_TEXTURE_WIDTH, &w); return w > 0; }
+// The driver wants a texture's whole size in one free piece of the game's 2 GB for a moment. With many mods there may be none that
+// large, though much is free, and what has no room is black wherever it is drawn. A sparse one comes without: it is made in pages.
+GLuint gl_texture(GLenum kind, GLenum fmt, int w, int h, int n, int levels)
+{
+	const bool array = kind == GL_TEXTURE_2D_ARRAY;
+	GLuint t;
+	auto make = [&] { if (array) glTextureStorage3D(t, levels, fmt, w, h, n); else glTextureStorage2D(t, levels, fmt, w, h); };
+	glCreateTextures(kind, 1, &t), make();
+	static const bool never = g_test && getenv("H3HD_NOSPARSE"); // (test: as on graphics cards that can't)
+	if (gl_has(t) || w < 1 || h < 1) return t;
+	if (!GLEW_ARB_sparse_texture || never) { logf("no room for a texture of %d x %d x %d (%04x)", w, h, n, fmt); return t; }
+	glDeleteTextures(1, &t), glCreateTextures(kind, 1, &t);
+	glTextureParameteri(t, GL_TEXTURE_SPARSE_ARB, GL_TRUE), make();
+	const bool ok = gl_has(t);
+	if (ok) {
+		GLint was = 0;
+		glGetIntegerv(array ? GL_TEXTURE_BINDING_2D_ARRAY : GL_TEXTURE_BINDING_2D, &was);
+		glBindTexture(kind, t);
+		for (int l = 0; l < levels; l++) glTexPageCommitmentARB(kind, l, 0, 0, 0, std::max(w >> l, 1), std::max(h >> l, 1), n, GL_TRUE);
+		glBindTexture(kind, was);
+	}
+	logf("no room in one piece for a texture of %d x %d x %d (%04x): %s", w, h, n, fmt, ok ? "made in pages" : "refused");
+	return t;
+}
+
 void Target::resize(int nw, int nh)
 {
 	if (nw == w && nh == h && fbo) return;
@@ -40,8 +66,7 @@ void Target::resize(int nw, int nh)
 	if (!fbo) glCreateFramebuffers(1, &fbo);
 	else glDeleteTextures(n, tex), glDeleteTextures(1, &depth), glFinish(); // all of the old ones first, really gone: the game has little room
 	auto make = [&](GLuint& t, GLenum f, GLenum filter, GLenum at) {
-		glCreateTextures(GL_TEXTURE_2D, 1, &t);
-		glTextureStorage2D(t, 1, f, w, h);
+		t = gl_texture(GL_TEXTURE_2D, f, w, h);
 		glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, filter), glTextureParameteri(t, GL_TEXTURE_MAG_FILTER, filter);
 		glTextureParameteri(t, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTextureParameteri(t, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glNamedFramebufferTexture(fbo, at, t, 0);
@@ -163,8 +188,7 @@ static void take_picture(const uint32_t* px, int w, int h) // (the recorder's lo
 {
 	if (w != s_uiw || h != s_uih) {
 		glDeleteTextures(1, &s_ui);
-		glCreateTextures(GL_TEXTURE_2D, 1, &s_ui);
-		glTextureStorage2D(s_ui, 1, GL_RGBA8, s_uiw = w, s_uih = h);
+		s_ui = gl_texture(GL_TEXTURE_2D, GL_RGBA8, s_uiw = w, s_uih = h);
 	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, lettering_prepare(px, w, h));
@@ -285,6 +309,7 @@ static DWORD WINAPI render_thread(void*)
 	glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
 	glCreateVertexArrays(1, &s_vao);
 	s_present = gl_program("present", { { GL_VERTEX_SHADER, PRESENT_VS }, { GL_FRAGMENT_SHADER, std::string(PRESENT_UI) + ENLARGE + PRESENT_FS } });
+	if (g_test) g_tests->memory();
 	hd_init();
 	int fixed_w = 0, fixed_h = 0;
 	if (const char* e = getenv("H3HD_SIZE")) sscanf(e, "%dx%d", &fixed_w, &fixed_h);

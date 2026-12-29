@@ -69,18 +69,14 @@ static void clear_target(Target& t, float v) { float c[4] = { v, v, v, v }; for 
 
 static GLuint map_texture(GLenum fmt, int w, int h, GLenum filter, int levels = 1, GLenum wrap = GL_CLAMP_TO_EDGE)
 {
-	GLuint t;
-	glCreateTextures(GL_TEXTURE_2D, 1, &t);
-	glTextureStorage2D(t, levels, fmt, w, h);
+	const GLuint t = gl_texture(GL_TEXTURE_2D, fmt, w, h, 1, levels);
 	glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : filter), glTextureParameteri(t, GL_TEXTURE_MAG_FILTER, filter);
 	glTextureParameteri(t, GL_TEXTURE_WRAP_S, wrap), glTextureParameteri(t, GL_TEXTURE_WRAP_T, wrap);
 	return t;
 }
 static GLuint map_array(GLenum fmt, int w, int h, int n, GLenum filter)
 {
-	GLuint t;
-	glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &t);
-	glTextureStorage3D(t, 1, fmt, w, h, n);
+	const GLuint t = gl_texture(GL_TEXTURE_2D_ARRAY, fmt, w, h, n);
 	glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, filter), glTextureParameteri(t, GL_TEXTURE_MAG_FILTER, filter);
 	glTextureParameteri(t, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTextureParameteri(t, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	return t;
@@ -175,7 +171,12 @@ void hd_init()
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	t_atlas = map_array(GL_RGBA8, ATLAS, ATLAS, ATLAS_LAYERS, GL_LINEAR);
+	for (int n = ATLAS_LAYERS; n >= 0; n--) { // (no room for all of it: it starts over more often; for none: the map and the battles stay flat)
+		g_atlas_layers = n;
+		if (!n || gl_has(t_atlas = map_array(GL_RGBA8, ATLAS, ATLAS, n, GL_LINEAR))) break;
+		glDeleteTextures(1, &t_atlas);
+	}
+	if (g_atlas_layers < ATLAS_LAYERS) logf("room for %d of %d layers of pictures", (int)g_atlas_layers, ATLAS_LAYERS);
 	t_shape = map_array(GL_RGB8, SHAPE, SHAPE, MAX_SHAPES, GL_LINEAR);
 	t_hexes = map_texture(GL_RGBA32F, 17, 11, GL_NEAREST);
 	make_noise(), make_volume();
@@ -452,9 +453,7 @@ static int art_tags(const World& w) // the filter for this picture, once it has 
 	if (need > layers) {
 		glDeleteTextures(1, &t_tags), s_tagged.clear();
 		t_tags = map_array(GL_RGBA8, ATLAS, ATLAS, layers = need, GL_NEAREST);
-		GLint got = 0;
-		glGetTextureLevelParameteriv(t_tags, 0, GL_TEXTURE_WIDTH, &got);
-		if (got != ATLAS) { logf("no memory for the art filter"), bad = true; return 0; }
+		if (!gl_has(t_tags)) { logf("no memory for the art filter"), bad = true; return 0; }
 	}
 	for (const Spr& s : w.spr) if (int& had = s_tagged[pic_key(s.u, s.v, s.layer)]; had != f) {
 		if (!art_filter(f, t_atlas, s.layer, s.u - 1, s.v - 1, s.w + 2, s.h + 2, t_tags)) { bad = true; return 0; }

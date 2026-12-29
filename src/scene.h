@@ -4,6 +4,7 @@
 #pragma once
 #include "h3hd.h"
 #include <algorithm>
+#include <atomic>
 #include <memory>
 
 enum { FX_HERO = 1, FX_GLOW = 2, FX_FLAT = 4, FX_ACTIVE = 8, FX_PATH = 16, FX_LAMP = 32, FX_SOFT = 64 }; // (128: mirrored)
@@ -136,6 +137,7 @@ Img atlas_add(const uint32_t* px, int w, int h); // premultiplied ABGR, from the
 int shape_add(const Shape& s);             // its number, for shape_live
 inline int shape_slot(int n) { return n % 2048; }
 bool shape_live(int n);
+extern std::atomic<int> g_atlas_layers;    // of ATLAS_LAYERS, as many as there was room for
 extern int g_atlas_gen;                    // counts the times the atlas started over
 uint32_t scene_no();
 double now();

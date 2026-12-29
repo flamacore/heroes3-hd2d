@@ -29,7 +29,7 @@ static char* dialog() { char* c = CM; return c ? *(char**)(c + 0x132fc) : nullpt
 bool battle_ready() { return s_ok; }
 bool battle_on()
 {
-	if (!s_ok || !cfg.on || !cfg.battle || !WM) return false;
+	if (!s_ok || !cfg.on || !g_atlas_layers || !cfg.battle || !WM) return false;
 	const char* d = dialog();
 	if (d) for (const char* p = *(char**)(WM + 0x50); p; p = *(char**)(p + 8)) if (p == d) return true;
 	return false;

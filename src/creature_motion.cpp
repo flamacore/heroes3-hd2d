@@ -38,15 +38,12 @@ static bool init()
 	if (program) return true;
 	program = gl_program("sprite animation", { { GL_COMPUTE_SHADER, CREATURE_CS } });
 	auto array = [](GLuint& texture, GLenum format, int w, int h) {
-		glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &texture);
-		glTextureStorage3D(texture, 1, format, w, h, capacity);
+		texture = gl_texture(GL_TEXTURE_2D_ARRAY, format, w, h, capacity);
 		glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		GLint allocated = 0;
-		glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_WIDTH, &allocated);
-		return allocated == w;
+		return gl_has(texture);
 	};
 	if (!program || !array(flow, GL_RGBA16F, width / 4, height / 4) || !array(poses, GL_RGBA8, width, height)) {
 		logf("Sprite animation interpolation unavailable, keeping original sprites");
@@ -94,10 +91,7 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	glDispatchCompute((area.w + 15) / 8, (area.h + 15) / 8, 1);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 	if (!art_tagged(filter)) return;
-	if (!tags) {
-		glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &tags);
-		glTextureStorage3D(tags, 1, GL_RGBA8, width, height, capacity);
-	}
+	if (!tags) tags = gl_texture(GL_TEXTURE_2D_ARRAY, GL_RGBA8, width, height, capacity);
 	art_filter(filter, poses, index, 0, 0, area.w + 8, area.h + 8, tags);
 }
 

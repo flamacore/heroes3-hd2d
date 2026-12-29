@@ -16,6 +16,8 @@ struct Target {
 };
 float world_gpu_ms(bool again = false);  // the 3D picture on the graphics card, smoothed (while something asks: gfx.cpp); again: start over
 void hd_size(int& w, int& h);              // its size in pixels
+GLuint gl_texture(GLenum kind, GLenum fmt, int w, int h, int n = 1, int levels = 1); // with its room; no gl_has: there was none
+bool gl_has(GLuint texture);
 GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages);
 inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 

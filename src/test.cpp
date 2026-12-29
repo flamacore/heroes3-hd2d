@@ -570,5 +570,14 @@ static void test_init()
 	}
 	CloseHandle(CreateThread(nullptr, 0, pipe_thread, nullptr, 0, nullptr));
 }
-static const Tests s_tests = { test_init, test_frame };
+static void test_memory() // H3HD_PIECES=MB: no free piece of the address space is larger, as with many mods
+{
+	const char* e = getenv("H3HD_PIECES");
+	if (!e) return;
+	MEMORY_BASIC_INFORMATION b;
+	const size_t most = (size_t)atoi(e) << 20;
+	for (char* q = nullptr; VirtualQuery(q, &b, sizeof b) && q + b.RegionSize > q; q += b.RegionSize)
+		if (b.State == MEM_FREE) for (size_t o = most; o < b.RegionSize; o += most) VirtualAlloc((void*)(((size_t)b.BaseAddress + o) & ~0xffffu), 0x10000, MEM_RESERVE, PAGE_NOACCESS);
+}
+static const Tests s_tests = { test_init, test_frame, test_memory };
 static const bool s_here = (g_tests = &s_tests) != nullptr;

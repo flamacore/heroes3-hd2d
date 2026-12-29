@@ -28,5 +28,5 @@ void iat(uint32_t slot, void* to, void** old);  // an import of the game's
 bool import_over(const char* mod, const char* name, void* to); // an import by name, of a module (null: the game)
 
 // test.cpp: only in build\test\ddraw.dll, never in the one players get
-struct Tests { void (*init)(); void (*frame)(const uint32_t* px, int w, int h); }; // frame: a picture is on the screen
+struct Tests { void (*init)(); void (*frame)(const uint32_t* px, int w, int h); void (*memory)(); }; // frame: a picture is on the screen; memory: before the pictures get theirs
 extern const Tests* g_tests; // null: this is the players'

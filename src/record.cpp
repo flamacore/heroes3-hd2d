@@ -151,11 +151,13 @@ static std::unordered_map<uint32_t, std::vector<bool>> s_masks; // (pic_key) the
 static Shape s_shape[MAX_SHAPES];
 static int s_sx, s_sy, s_sh, s_sl;
 int g_atlas_gen;
+std::atomic<int> g_atlas_layers{ ATLAS_LAYERS };
 static bool try_place(int w, int h, Img& m)
 {
 	if (s_sx + w > ATLAS) s_sx = 0, s_sy += s_sh, s_sh = 0;
 	if (s_sy + h > ATLAS) s_sx = s_sy = s_sh = 0, s_sl++;
-	static const int rows = g_test && getenv("H3HD_ATLAS") ? atoi(getenv("H3HD_ATLAS")) : ATLAS * ATLAS_LAYERS; // (test: it fills up soon)
+	static const int few = g_test && getenv("H3HD_ATLAS") ? atoi(getenv("H3HD_ATLAS")) : ATLAS * ATLAS_LAYERS; // (test: it fills up soon)
+	const int rows = std::min(few, ATLAS * g_atlas_layers);
 	if (s_sl * ATLAS + s_sy + h > rows) return false;
 	m.u = s_sx, m.v = s_sy, m.layer = s_sl;
 	s_sx += w, s_sh = std::max(s_sh, h);
@@ -940,7 +942,7 @@ static void stride(const char* adv)
 static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, int panel)
 {
 	static bool ours; // drew the last one: the original only repaints what it thinks has changed, so all of it then
-	if (!cfg.on || at<int>(0x698a44) || at<int>(0x699588) || !ready(adv)) { // (the puzzle map: a flat picture)
+	if (!cfg.on || !g_atlas_layers || at<int>(0x698a44) || at<int>(0x699588) || !ready(adv)) { // (the puzzle map: a flat picture)
 		if (ours) o_draw(adv, X + 1, Y + 1, Z, 1, panel), forced = 1;
 		ours = false;
 		o_draw(adv, X, Y, Z, forced, panel);

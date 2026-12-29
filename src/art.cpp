@@ -67,8 +67,7 @@ bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GL
 	if (w > mw || h > mh) {
 		mw = std::max(w, mw), mh = std::max(h, mh);
 		glDeleteTextures(3, mid);
-		glCreateTextures(GL_TEXTURE_2D, 3, mid);
-		for (GLuint t : mid) glTextureStorage2D(t, 1, GL_RGBA16F, mw, mh), glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		for (GLuint& t : mid) t = gl_texture(GL_TEXTURE_2D, GL_RGBA16F, mw, mh), glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	}
 	for (int i = 0; i < n; i++) {
 		const GLuint p = prog[i];

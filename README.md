@@ -59,11 +59,11 @@ a battlefield, the siege castles, the water, the smoke and the weather. No art w
 
 The biggest ones since the first release:
 
-- Five graphics presets at the top of the settings, from the original look to everything switched on, and a button to undo them.
+- Five graphics presets at the top of the settings, from the original look to everything switched on, and a button to undo them. They are in Polish if Horn of the Abyss is.
 - Creatures, heroes, flags and buildings can move more smoothly, with poses worked out between the original ones.
 - For slower cards: an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
 - New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
-- The settings are in Polish if Horn of the Abyss is.
+- With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
 - Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
