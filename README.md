@@ -65,7 +65,7 @@ The biggest ones since the first release:
 - New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
-- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding.
+- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. In battles the mouse picks the hex under it, as in the original game.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss, and _Wake of Gods_ has its own version in ERA's Mod Browser.
 - DLSS and AMD FSR come with one click in the settings.
