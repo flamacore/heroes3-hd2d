@@ -41,7 +41,7 @@ more and click *Remove* first. The mod has [its own page](https://github.com/fla
   <img src="docs/media/before-after.webp" width="820" alt="Islands in the sea, first as the original game draws them, then in 3D">
 </p>
 
-The map has real perspective, hills with shadows, a sea with waves and reflections, and volcanoes that smoke. Slow, rolling smoke covers what you haven't explored, or a starry sky
+The map has real perspective, hills with shadows, ground with bumps and hollows, a sea with waves and reflections, and volcanoes that smoke. Slow, rolling smoke covers what you haven't explored, or a starry sky
 if you prefer that. Battles take place in a field with trees and rocks around it, and sieges in front of a real castle that breaks as you shoot at it. Towns fill the
 whole screen, and late in the week it gets dark and the windows light up. Ray tracing adds softer shadows, bounced light and better reflections if your card can do it.
 
@@ -53,15 +53,17 @@ whole screen, and late in the week it gets dark and the windows light up. Ray tr
 You can change nearly all of it while you play. **Ctrl+O** opens the settings: pick one of five presets, or set the sun, the water, the smoke and the camera yourself.
 
 The creatures, heroes, buildings, spells and the interface are the game's own pictures. What had no picture, or only a flat one, is made in code: the trees and rocks around
-a battlefield, the siege castles, the water, the smoke and the weather. No art was made or upscaled by AI.
+a battlefield, the relief of the ground, the siege castles, the water, the smoke and the weather. No art was made or upscaled by AI.
 
 ## Recent changes
 
 The biggest ones since the first release:
 
+- The ground is 3D: bumps and hollows that catch the light, throw shadows and shift as the camera moves, on the map and on battlefields, each with its own settings.
+- The underground gets nearly the same light as the map above, and a slider makes it as dark as you like.
 - Five graphics presets at the top of the settings, from the original look to everything switched on, and a button to undo them. They are in Polish if Horn of the Abyss is.
 - Creatures, heroes, flags and buildings can move more smoothly, with poses worked out between the original ones.
-- For slower cards: an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
+- DLSS and AMD FSR come with one click in the settings. For slower cards there is also an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
 - New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
 - Rivers flow into the sea in one piece, narrow streams have water in them, and the airships of _Horn of the Abyss_ look and fly as they should.
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
@@ -69,7 +71,6 @@ The biggest ones since the first release:
 - Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss, and _Wake of Gods_ has its own version in ERA's Mod Browser.
-- DLSS and AMD FSR come with one click in the settings.
 - All twelve towns are closer to their paintings, their windows glow in the evening, and volcanoes send up thick, drifting smoke.
 - No more crashes on Intel graphics, at the end of battles, and in towns on Linux.
 
