@@ -326,7 +326,7 @@ void main()
 		if (u_water.w > 0.0) { // (more than from this high up there would be)
 			vec2 way = (n - u_up).xy * vec2(9.0, 15.0) * u_proj.z / z / u_game.xy;
 			vec4 m = texture(u_mirror, v_uv + way) * 0.5 + texture(u_mirror, v_uv + way * 1.7 + vec2(0.0, 1.5 / u_game.y)) * 0.25 + texture(u_mirror, v_uv + way * 0.4 - vec2(0.0, 1.5 / u_game.y)) * 0.25;
-			m *= clamp(0.72 * u_water.w, 0.0, 1.0);
+			m *= clamp(0.72 * u_water.w, 0.0, 1.0) * (1.0 - 0.8 * texture(u_more, v_uv).r); // (mud hardly mirrors)
 			vec3 own = min(m.rgb, vec3(m.a)); // the rest shines
 			body = body * (1.0 - m.a) + own * vec3(0.92, 0.98, 1.06) * (u_ambient * u_day.z * mix(0.8, 1.0, lit) + add * u_light.y * 2.0) + (m.rgb - own) * 0.45;
 		}

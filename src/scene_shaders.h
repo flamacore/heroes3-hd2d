@@ -374,7 +374,7 @@ layout(location = 2) out vec4 o_normal;
 layout(location = 3) out vec4 o_emit;
 layout(location = 4) out vec4 o_depth;  // view z, class, relief or the way past itself
 layout(location = 5) out vec4 o_motion;
-layout(location = 6) out vec4 o_more;    // relief + 4 x gloss, or the way past itself
+layout(location = 6) out vec4 o_more;    // relief + 4 x gloss, or the way past itself, or how muddy
 )";
 
 static const char* GROUND_FS = R"(
@@ -497,7 +497,7 @@ void main()
 	vec3 T = exp(-vec3(0.16, 0.075, 0.058) / max(u_sea.z, 0.05) * bedd / cosv);
 	vec3 deep = mix(u_shallow, u_deep, smoothstep(4.0, 70.0, d));
 	vec3 body = bed * T + deep * (1.0 - T);
-	body = mix(body, vec3(0.20, 0.13, 0.07) * (0.7 + 0.6 * fbm(w * 0.07 + t * 0.05)), mud);
+	body = mix(body, vec3(0.58, 0.42, 0.25) * (0.7 + 0.6 * fbm(w * 0.07 + t * 0.05)), mud);
 	body = mix(body, vec3(0.085, 0.215, 0.33) * (0.8 + 0.5 * fbm(w * 0.09 - t * vec2(0.05, 0.08))), 0.72 * (1.0 - wide) * (1.0 - mud)); // a river, not a wet patch
 	body *= clamp(1.0 + dot(nw.xy, u_sunw.xy) * 0.75 * u_sea.w, 0.78, 1.45); // the swell: its sunny and its dark sides
 	vec3 cj = chop * rip * 1.2;
@@ -513,7 +513,7 @@ void main()
 	o_albedo = vec4(foam, clamp(crest + dot(slope, slope) * 2.0, 0.0, 1.0) * (1.0 - mud), sqrt(clamp(var * rip * rip / 0.25, 0.0, 1.0)), step(0.5, edge));
 	o_normal = vec4(dirView(nw), step(0.5, edge));
 	o_emit = vec4(0.0);
-	o_depth = vec4(v.z, 4.0, 0.0, step(0.5, edge)), o_more = vec4(0.0, 0.0, 0.0, step(0.5, edge));
+	o_depth = vec4(v.z, 4.0, 0.0, step(0.5, edge)), o_more = vec4(mud, 0.0, 0.0, step(0.5, edge));
 	o_motion = vec4(0.0);
 }
 )";

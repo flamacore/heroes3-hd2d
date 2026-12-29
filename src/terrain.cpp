@@ -67,9 +67,9 @@ void make_land(MapData& m, int level)
 {
 	Land& l = m.land[level];
 	l.sw = m.w * 8, l.sh = m.h * 8;
-	std::vector<float> wet((size_t)l.sw * l.sh), rock((size_t)l.sw * l.sh); // the share of a cell's 4 x 4 pixels
+	std::vector<float> wet((size_t)l.sw * l.sh), rock(wet.size()), stream(wet.size(), -9.f); // the share of a cell's 4 x 4 pixels
 	auto pixel = [&](uint16_t c, int x, int y) { return m.px[(size_t)((c & 0x3fff) - 1) * 1024 + (c & 0x8000 ? 31 - y : y) * 32 + (c & 0x4000 ? 31 - x : x)]; };
-	auto liquid = [](uint32_t p) { const int a = p >> 24; return a == LIQ_WATER || a == LIQ_LAVA || a == LIQ_MUD; };
+	auto liquid = [](uint32_t p) { const int a = p >> 24; return a == LIQ_WATER || a == LIQ_MUD; }; // (lava is a glowing ground: with a bed, there is water beside it)
 	for (int ty = 0; ty < m.h; ty++)
 		for (int tx = 0; tx < m.w; tx++) {
 			const uint16_t* c = &m.cell[(((size_t)level * m.h + ty) * m.w + tx) * 4];
@@ -89,6 +89,20 @@ void make_land(MapData& m, int level)
 	l.shore.resize(wet.size());
 	for (size_t i = 0; i < wet.size(); i++) l.shore[i] = std::clamp(4 * (sqrtf(std::min(in[i], 1e6f)) - sqrtf(std::min(out[i], 1e6f)) + (wet[i] >= .5f ? -.5f : .5f)), -200.f, 200.f);
 	blur(l.shore, l.sw, l.sh, 1);
+	// A stream is hardly wider than a cell: what those steps leave of it is a dark line. So its pixels are looked at.
+	auto drowned = [&](int x, int y) {
+		if (x < 0 || y < 0 || x >= m.w * 32 || y >= m.h * 32) return false;
+		const uint16_t* c = &m.cell[(((size_t)level * m.h + y / 32) * m.w + x / 32) * 4];
+		return (c[1] && liquid(pixel(c[1], x & 31, y & 31))) || (c[0] && c[3] == T_WATER && liquid(pixel(c[0], x & 31, y & 31)));
+	};
+	for (int i = 0; i < l.sw * l.sh; i++) {
+		const int x = i % l.sw, y = i / l.sw;
+		if (!m.cell[(((size_t)level * m.h + y / 8) * m.w + x / 8) * 4 + 1]) continue;
+		float near_[2] = { 49, 49 }; // the nearest dry and the nearest wet pixel, squared
+		for (int v = -6; v < 6; v++) for (int u = -6; u < 6; u++) { float& n = near_[drowned(x * 4 + 2 + u, y * 4 + 2 + v)]; n = std::min(n, (u + .5f) * (u + .5f) + (v + .5f) * (v + .5f)); }
+		stream[i] = (near_[1] < near_[0] ? sqrtf(near_[0]) : 1 - sqrtf(near_[1])) * 1.6f + .8f; // (steeper: the narrowest arms are full of water too)
+		l.shore[i] = std::max(l.shore[i], stream[i]);
+	}
 	blur(rock, l.sw, l.sh, 2), blur(rock, l.sw, l.sh, 1);
 	// how hilly each kind of ground is
 	static const float AMP[12] = { 9, 12, 9, 12, 4, 15, 8, 11, 0, 0, 24, 15 };
@@ -104,6 +118,7 @@ void make_land(MapData& m, int level)
 			const float a = amp[(size_t)std::min(j / 4, m.h - 1) * m.w + std::min(i / 4, m.w - 1)];
 			const float n = (noise(x / 230 + 7 * level, y / 230) - .5f) * 1.5f + (noise(x / 95, y / 95 + 31) - .5f) * .7f + (noise(x / 41 + 11, y / 41) - .5f) * .3f;
 			float z = d < 0 ? a * n * smooth(6, 100, -d) - 4 * smooth(-9, 0, d) : -4 - std::min(d * .6f, 24.f);
+			for (int k = 0; k < 25; k++) if (stream[(size_t)std::clamp(sy + k / 5 - 2, 0, l.sh - 1) * l.sw + std::clamp(sx + k % 5 - 2, 0, l.sw - 1)] > 0) z = std::min(z, -4.8f); // (its bed, or the ground between these points covers it)
 			z += 44 * smooth(.25f, .95f, rock[(size_t)sy * l.sw + sx]);
 			l.z[(size_t)j * l.w + i] = z;
 		}
@@ -127,5 +142,11 @@ bool land_check() // (tests) a pond 4 tiles wide in a meadow: deep inside, even 
 	make_land(m, 0);
 	const Land& l = m.land[0];
 	auto s = [&](int x, int y) { return l.shore[(size_t)(y / 4) * l.sw + x / 4]; };
+	for (int i = 0; i < 1024; i++) m.px[1024 + i] = i % 32 >= 13 && i % 32 < 17 ? LIQ_WATER << 24 | 0x803010u : 0;
+	for (int i = 0; i < 144; i++) m.cell[i * 4] = 1, m.cell[i * 4 + 1] = i % 12 == 5 ? 2 : 0, m.cell[i * 4 + 3] = T_GRASS;
+	MapData brook = m;
+	make_land(brook, 0);
+	const Land& r = brook.land[0];
+	for (int y = 40; y < 340; y += 7) if (std::max(r.shore[(size_t)(y / 4) * r.sw + 43], r.shore[(size_t)(y / 4) * r.sw + 44]) < 1 || land_height(r, 175, (float)y) > -4.5f || r.shore[(size_t)(y / 4) * r.sw + 46] > -1) return false;
 	return fabsf(s(192, 192) - 64) < 5 && fabsf(s(128, 192)) < 5 && fabsf(s(32, 192) + 96) < 6 && land_height(l, 192, 192) < -20 && land_height(l, 30, 30) > -12;
 }

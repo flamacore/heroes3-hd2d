@@ -7,6 +7,8 @@
 #include "era_hd.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <mutex>
 #include <queue>
 #include <unordered_map>
@@ -601,6 +603,62 @@ static const Def* ask_tile(const char* adv, int x, int y, int z, int& f)
 	return s_tile;
 }
 
+// A river's mouth is a thing on the map, not a tile. As a part of the ground its water, mud or lava is the river's. What's liquid
+// in it is what changes from picture to picture. Empty: not one I know, drawn as any thing.
+static const std::vector<uint32_t>& mouth(const Def* d)
+{
+	static std::unordered_map<uint64_t, std::vector<uint32_t>> known;
+	const auto [it, first] = known.try_emplace(name_key(d));
+	std::vector<uint32_t>& m = it->second;
+	if (!first || frames(d) < 2 || d->w < 32 || d->h < 32 || d->w % 32 || d->h % 32) return m;
+	const auto is = [&](const char* s) { return !_strnicmp(d->name, s, 3); };
+	const uint32_t liquid = is("clr") || is("ice") ? LIQ_WATER : is("mud") ? LIQ_MUD : is("lav") ? LIQ_LAVA : 0;
+	std::vector<uint8_t> px;
+	for (int n = 0; liquid && n < frames(d); n++) {
+		const DefFrame* f = d->group[0]->f[n];
+		if (!decode(f, px)) { m.clear(); break; }
+		if (!n) m.assign((size_t)d->w * d->h, 0);
+		for (int y = std::max(0, -f->y); y < f->h && f->y + y < d->h; y++)
+			for (int x = std::max(0, -f->x); x < f->w && f->x + x < d->w; x++) {
+				const int p = px[(size_t)y * f->w + x];
+				uint32_t& to = m[(size_t)(f->y + y) * d->w + f->x + x];
+				const uint32_t c = colour(d, p) & 0xffffff;
+				if (!n && p > 7) to = c | (uint32_t)LIQ_NONE << 24;
+				else if (n && to && c != (to & 0xffffff)) to = (to & 0xffffff) | liquid << 24;
+			}
+	}
+	if (!m.empty()) EraFrame{d->name, 0, 0, d->w, d->h}.paint(m.data(), 0, 0, d->w, d->h, d->w, nullptr, 0, true);
+	return m;
+}
+static void put_mouths(MapData& d, const std::vector<const Obj*>& mouths, const Def* const* defs)
+{
+	std::map<std::tuple<uint64_t, int, int>, uint16_t> have;
+	for (const Obj* o : mouths) {
+		const Def* q = defs[o->type];
+		if (!is_def(q) || mouth(q).empty()) continue;
+		const std::vector<uint32_t>& art = mouth(q);
+		const int w = q->w / 32, h = q->h / 32; // (its lower right tile is the object's)
+		for (int i = 0; i < w * h; i++) {
+			const int x = o->x - w + 1 + i % w, y = o->y - h + 1 + i / w;
+			if (x < 0 || y < 0 || x >= d.w || y >= d.h || (o->z & 15) >= d.levels) continue;
+			uint16_t& c = d.cell[((size_t)((o->z & 15) * d.h + y) * d.w + x) * 4 + 1];
+			const auto [it, first] = have.try_emplace({ name_key(q), i, c }, c);
+			if (first) {
+				uint32_t t[1024];
+				bool any = false;
+				for (int k = 0; k < 1024; k++) {
+					const int X = k & 31, Y = k >> 5;
+					t[k] = art[(size_t)(i / w * 32 + Y) * q->w + i % w * 32 + X];
+					if (t[k]) any = true;
+					else if (c) t[k] = d.px[((size_t)(c & 0x3fff) - 1) * 1024 + (c & 0x8000 ? 31 - Y : Y) * 32 + (c & 0x4000 ? 31 - X : X)]; // the river it lies on
+				}
+				if (any) d.px.insert(d.px.end(), t, t + 1024), it->second = (uint16_t)++d.n;
+			}
+			c = it->second;
+		}
+	}
+}
+
 static void check_map(const char* adv)
 {
 	const char* m = *(char**)(adv + 0x5c);
@@ -608,6 +666,11 @@ static void check_map(const char* adv)
 	const Tile* t = *(Tile**)(m + 0xd0);
 	uint64_t k = size * 2 + levels;
 	for (int i = 0, n = size * size * levels; i < n; i++) k = (k ^ *(uint64_t*)&t[i].land ^ (uint64_t)t[i].mirror << 56) * 1099511628211ull;
+	const Obj* objs = *(Obj**)(m + 0x14);
+	const Type* types = *(Type**)(m + 4);
+	std::vector<const Obj*> mouths;
+	for (size_t i = 0, n = *(Obj**)(m + 0x18) - objs; i < n; i++)
+		if (types[objs[i].type].type == 143) mouths.push_back(&objs[i]), k = (k ^ *(uint32_t*)&objs[i].x ^ (uint64_t)objs[i].type << 32) * 1099511628211ull;
 	if (s_map && k == s_map_hash) return;
 	s_map_hash = k;
 	find_tables(adv);
@@ -656,6 +719,7 @@ static void check_map(const char* adv)
 		c[2] = t[i].road > 0 ? tile(2, t[i].road, t[i].dspr, t[i].mirror >> 4, i) : 0;
 		c[3] = t[i].land;
 	}
+	put_mouths(*d, mouths, *(const Def***)(m + 0x24));
 	const double t0 = now();
 	for (int l = 0; l < levels; l++) make_land(*d, l);
 	logf("map %u: %d x %d, %d levels, %d ground tiles, surface made in %.0f ms", d->id, size, size, levels, d->n, (now() - t0) * 1000);
@@ -843,7 +907,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const Obj& o = objs[i];
 				const Type& ty = types[o.type];
 				const Def* d = defs[o.type];
-				if (!is_def(d)) continue;
+				if (!is_def(d) || (ty.type == 143 && !mouth(d).empty())) continue; // (that's in the ground)
 				int flag = (ty.type == 147 || ty.type == 161) && tiles[(size_t)o.y * map.w + o.x].land == T_WATER ? -3 : ty.type == 143 || ty.type == 126 || (ty.type >= 109 && ty.type <= 111) ? -4 : -2; // (mouth, lake, water wheel, watering hole, whirlpool)
 				switch (ty.type) {
 				case 0x11: case 0x14: case 0x21: case 0x2a: case 0x35: case 0x4d: case 0x57: case 0x62: {
