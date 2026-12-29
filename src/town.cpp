@@ -391,6 +391,77 @@ static int s_type = -1;
 static bool mirrored(int id) { return s_type == 9 && (id == 35 || id == 42); } // the cove's temple: its painted reflection goes, the water has one
 static Own own(int type, int id) { for (const Own& o : OWN) if (o.type == type && o.id == id) return o; return {}; }
 typedef void(__thiscall* def_t)(void*, int, int, int, int, int, int, void*, int, int, int, int, int, int, int);
+// A town DEF can contain a static building followed by transparent overlays.
+struct TownMotion {
+	std::vector<uint8_t> mask;
+	bool complete = false;
+};
+static const TownMotion& town_motion(void* d, int count, int w, int h)
+{
+	static std::unordered_map<std::string, TownMotion> masks;
+	const char* name = (const char*)d + 4;
+	std::string key(name, strnlen(name, 12));
+	key += "/" + std::to_string(w) + "/" + std::to_string(h) + "/" + std::to_string(count);
+	auto [it, fresh] = masks.try_emplace(key);
+	auto& motion = it->second;
+	if (!fresh) return motion;
+	auto& mask = motion.mask;
+	mask.resize(size_t(w) * h);
+	std::vector<uint32_t> base(mask.size()), pose;
+	for (uint32_t background : {0u, 0xffffffu}) {
+		std::fill(base.begin(), base.end(), background);
+		((def_t)0x47b610)(d, 0, 0, 0, 0, w, h, base.data(), 0, 0, w, h, w * 4, 0, 1);
+		for (int f = 1; f < count; ++f) {
+			pose = base;
+			((def_t)0x47b610)(d, 0, f, 0, 0, w, h, pose.data(), 0, 0, w, h, w * 4, 0, 1);
+			for (size_t j = 0; j < mask.size(); ++j)
+				if (pose[j] != base[j]) mask[j] = 5; // protected in EraFrame::paint
+		}
+	}
+	motion.complete = era_complete(name, 0, count) != 0;
+	EraSprite patch;
+	for (int f = 0; motion.complete && f < count; ++f) {
+		EraFrame art{name, 0, f, w, h};
+		motion.complete = art.readSprite(patch) && patch.width == w && patch.height == h;
+	}
+	// Protect fractional edges too: the two art sets do not share exact outlines.
+	auto core = mask;
+	for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) if (core[y*w+x])
+		for (int j = std::max(y-1,0); j <= std::min(y+1,h-1); ++j)
+			for (int i = std::max(x-1,0); i <= std::min(x+1,w-1); ++i) mask[j*w+i] = 5;
+	if (g_test) logf("Town motion %.12s: %d poses, %d protected pixels", name, count,
+		int(std::count(mask.begin(), mask.end(), 5)));
+	return motion;
+}
+// Town frames are patches over frame zero. Compose their colours from the
+// same pack, retaining the scene's existing cutouts, edge fade and lighting.
+static bool town_hd_pose(const EraFrame& art, int frame, TownPic& pic)
+{
+	EraSprite base, patch;
+	EraFrame current = art;
+	current.frame = frame;
+	auto fits = [&](const EraSprite& s) { return s.width == art.width && s.height == art.height; };
+	if (!art.readSprite(base) || !fits(base)) return false;
+	if (frame && (!current.readSprite(patch) || !fits(patch))) return false;
+	for (int y = 0; y < art.height; ++y) for (int x = 0; x < art.width; ++x) {
+		auto& dst = pic.px[y*art.width+x];
+		if (!(dst >> 24)) continue;
+		auto sample = [&](const EraSprite& s) -> uint32_t {
+			if (x < s.x || y < s.y || x >= s.x+s.w || y >= s.y+s.h) return 0;
+			return s.pixels[(y-s.y)*s.w+x-s.x];
+		};
+		const uint32_t a = sample(base), b = frame ? sample(patch) : 0;
+		const unsigned wb = b >> 24, wa = ((a >> 24)*(255-wb)+127)/255;
+		if (wa+wb < 32 || (wb && (b & 0xffffff) == 0xffff) || (wa && (a & 0xffffff) == 0xffff)) continue;
+		const unsigned alpha = dst >> 24;
+		dst &= 0xff000000u;
+		for (int shift : {0,8,16}) {
+			const unsigned rgb = ((a >> shift & 255)*wa + (b >> shift & 255)*wb + (wa+wb)/2)/(wa+wb);
+			dst |= ((rgb*alpha+127)/255) << shift;
+		}
+	}
+	return true;
+}
 static std::shared_ptr<const TownPic> picture(const int* b, int frame, int x0, int y0, int soft, const TownLand& land) // frame: over the first one, or alone. What of it is the painting again is left out
 {
 	void* d = (void*)b[8];
@@ -557,9 +628,19 @@ static std::shared_ptr<const TownPic> picture(const int* b, int frame, int x0, i
 		if (f < 1 && c) c = (uint32_t)((c >> 24) * f) << 24 | (uint32_t)((c >> 16 & 255) * f) << 16 | (uint32_t)((c >> 8 & 255) * f) << 8 | (uint32_t)((c & 255) * f);
 	}
 	EraFrame art{(const char*)d + 4, 0, 0, w, h};
-	if (b[0] >= 3 && frame) art.paint(pic->px.data(), 0, 0, w, h, w);
-	art.frame = frame;
-	art.paint(pic->px.data(), 0, 0, w, h, w);
+	if (b[0] >= 3 && era_has(art.name, 0, 0)) {
+		const int count = b[0] == 10 && s_type == 5 && b[7] == 0x15 ? 20 : b[0];
+		if (count <= 512 && size_t(w) * h * count <= 16000000) {
+			const auto& motion = town_motion(d, count, w, h);
+			const auto* mask = motion.mask.data();
+			const bool hd = motion.complete && town_hd_pose(art, frame, *pic);
+			if (!hd) art.paint(pic->px.data(), 0, 0, w, h, w, mask, w);
+			if (g_test) logf("Town pose %.12s %d/%d %s", art.name, frame, count, hd ? "HD" : "masked");
+		}
+	} else if (b[0] < 3) {
+		art.frame = frame;
+		art.paint(pic->px.data(), 0, 0, w, h, w);
+	}
 	std::unordered_map<int, float[6]> glow;
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
 		uint32_t& c = pic->px[(size_t)y * w + x];

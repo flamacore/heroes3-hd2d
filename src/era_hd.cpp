@@ -111,3 +111,34 @@ void EraFrame::paint(uint32_t* dst, int x, int y, int w, int h, int stride,
 		reported = true;
 	}
 }
+
+bool EraFrame::readSprite(EraSprite& out) const
+{
+	if (!loaded || !name) return false;
+	auto it = pack.index.find(key(name, group, frame));
+	if (it == pack.index.end()) return false;
+	const auto& e = it->second;
+	if (e.w > 512 || e.h > 512 || e.x + e.w > e.width || e.y + e.h > e.height) return false;
+	out.pixels.resize(size_t(e.w)*e.h);
+	if (fseek(pack.file, e.offset, SEEK_SET) ||
+		fread(out.pixels.data(), 4, out.pixels.size(), pack.file) != out.pixels.size()) return false;
+	out.width = e.width;
+	out.height = e.height;
+	out.x = e.x;
+	out.y = e.y;
+	out.w = e.w;
+	out.h = e.h;
+	return true;
+}
+
+bool era_has(const char* name, int group, int frame)
+{
+	return loaded && name && pack.index.count(key(name, group, frame));
+}
+
+bool era_complete(const char* name, int group, int count)
+{
+	for (int i = 0; i < count; ++i)
+		if (!era_has(name, group, i)) return false;
+	return count > 0;
+}
