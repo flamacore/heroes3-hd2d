@@ -278,6 +278,7 @@ static void gpu()
 			Spr s = sample(i);
 			s.adventure = true;
 			s.type = 54;
+			s.hdStack = true;
 			glTextureSubImage3D(atlas, 0, s.u, 8, 0, 32, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, patch);
 			creature::begin(100, 0, mode, 0, .016f);
 			Inst inst{};
@@ -296,12 +297,6 @@ static void gpu()
 					int peak = 0;
 					for (int x = 17; x < 31; ++x) peak = std::max(peak, int(patch[y][x] >> 24));
 					assert(k == 1 ? peak == 0 : peak >= 250);
-					// The core arrives first. The outer contour still advances
-					// after the midpoint instead of switching in one step.
-					if (k == 2) {
-						int edge = patch[y][21] >> 24;
-						assert(edge > 128 && edge < 245);
-					}
 				}
 			}
 		}
@@ -309,7 +304,7 @@ static void gpu()
 	puts("Unmatched edge coverage OK");
 	// Opposing colours on the same moving patch must not dissolve to purple.
 	// Keep the green texture as a shared cue for block matching.
-	for (bool hd : { false, true }) for (int mode : { 2, 3 }) {
+	for (int mode : { 2, 3 }) {
 		creature::reset();
 		for (int i = 0; i < 2; ++i) {
 			uint32_t patch[32][32] = {};
@@ -318,7 +313,7 @@ static void gpu()
 			Spr s = sample(i);
 			s.adventure = true;
 			s.type = 54;
-			s.hdStack = hd;
+			s.hdStack = true;
 			glTextureSubImage3D(atlas, 0, s.u, 8, 0, 32, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, patch);
 			creature::begin(101, 0, mode, 0, .016f);
 			Inst inst{};
@@ -344,37 +339,6 @@ static void gpu()
 		}
 	}
 	puts("Moving sprite colour separation OK");
-	// Compatible colours on a moving surface must advance through the
-	// midpoint, not jump from one endpoint to the other.
-	for (int mode : { 2, 3 }) {
-		creature::reset();
-		Spr s{};
-		for (int i = 0; i < 2; ++i) {
-			uint32_t patch[32][32] = {};
-			for (int y = 6; y < 26; ++y) for (int x = 5; x < 21; ++x)
-				patch[y][x + 4*i] = 0xff404040u + 80*i;
-			s = sample(i);
-			s.adventure = true;
-			s.type = 54;
-			glTextureSubImage3D(atlas, 0, s.u, 8, 0, 32, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, patch);
-			creature::begin(102, 0, mode, 0, .016f);
-			Inst inst{};
-			creature::pose(s, inst, 8 + .16*i, 8 + .16*i, atlas);
-		}
-		for (int k = 1; k < 4; ++k) {
-			Inst inst{};
-			creature::pose(s, inst, 8.16, 8.16 + .04*k, atlas);
-			assert(inst.c[2] == -1);
-			creature::bind();
-			GLint poses;
-			glGetIntegeri_v(GL_TEXTURE_BINDING_2D_ARRAY, 11, &poses);
-			glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
-			uint32_t center = 0;
-			glGetTextureSubImage(poses, 0, 19, 20, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, sizeof center, &center);
-			assert((center >> 24) == 255 && abs(int(center & 255) - (64 + 20*k)) <= 1);
-		}
-	}
-	puts("Continuous midpoint colour OK");
 	assert(glGetError() == GL_NO_ERROR);
 	puts("GPU interpolation OK");
 }

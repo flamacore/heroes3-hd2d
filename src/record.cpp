@@ -792,12 +792,10 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				}
 				}
 				const int native = std::max(frames(d), 1);
-				// Idle stacks of the same creature share a pose clock. Keep scripted
-				// actions and the staggered timing of scenery under game control.
+				// (the artwork may have more poses than the game's own sprite)
 				const bool action = i == *(uint32_t*)(adv + 0x218);
 				const int n = ty.type == 54 && !action ? idle_frames(d, native) : native;
-				const uint32_t phase = ty.type == 54 ? 0u : o.anim;
-				const int f = action ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((phase + counter) % n);
+				const int f = action ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((o.anim + counter) % n);
 				const size_t from = list.size();
 				const bool flat = ty.flat != 0 || is_ground_decal(ty);
 				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 }, nullptr, n);

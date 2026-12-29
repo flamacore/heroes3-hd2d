@@ -68,7 +68,6 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	const GLint crop[] = { left(a) - area.x, top(a) - area.y, a.w, a.h, left(b) - area.x, top(b) - area.y, b.w, b.h };
 	glUseProgram(program);
 	glUniform1i(L(program,"hdStack"), b.hdStack);
-	glUniform1i(L(program,"nativeStack"), !b.hdStack && b.adventure && b.type == 54);
 	glUniform3iv(L(program, "src[0]"), 2, source);
 	glUniform4iv(L(program, "crop[0]"), 2, crop);
 	glUniform2i(L(program, "size"), area.w, area.h);

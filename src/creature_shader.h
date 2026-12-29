@@ -12,7 +12,7 @@ uniform ivec4 crop[2]; // top left in common canvas, width and height
 uniform ivec2 size;
 uniform int layer;
 uniform int rim;
-uniform bool hdStack, nativeStack;
+uniform bool hdStack;
 uniform vec2 hub;
 uniform float blade;
 uniform float phase; // zero for motion estimation
@@ -99,7 +99,7 @@ void main() {
 		vec2 p = vec2(id * grid) + 0.5*float(grid);
 		vec2 delta = midpointMotion(p + 0.5);
 		// Limit deformation when a small feature matches distant background.
-		delta *= min(1.0, ((hdStack || nativeStack) ? 2.5 : 6.0) / max(length(delta), 0.001));
+		delta *= min(1.0, (hdStack ? 2.5 : 6.0) / max(length(delta), 0.001));
 		imageStore(flowOut, id, vec4(delta, 0.0, 0.0));
 		return;
 	}
@@ -137,7 +137,7 @@ void main() {
 		// A nearest-stroke correction can jump between neighbouring limbs.
 		// Keep the HD inverse warp continuous. Clamping each flow sample to
 		// 2.5 px bounds the gradient below one at half phase on a 4 px grid.
-		if (hdStack || nativeStack) {
+		if (hdStack) {
 			int frame = phase < 0.5 ? 0 : 1;
 			vec2 offset = (float(frame)-phase)*d;
 			vec4 colour = posePixel(frame, p + offset);
@@ -147,22 +147,6 @@ void main() {
 			bool solid = pixel(frame,p).a >= .5;
 			if (solid ? colour.a < .52 : colour.a > .48)
 				colour = posePixel(frame, p + offset*(.46/max(.46,length(offset))));
-			if (nativeStack) {
-				// Pin unchanged strokes. Only blend similar, fully opaque interiors
-				// after alignment, never coverage or competing contours.
-				vec4 a = pixel(0,p), b = pixel(1,p);
-				if (solid && min(a.a,b.a) < .01) {
-					float edge = min(min(pixel(frame,p+vec2(1,0)).a,pixel(frame,p-vec2(1,0)).a),
-					                 min(pixel(frame,p+vec2(0,1)).a,pixel(frame,p-vec2(0,1)).a));
-					if (edge < .5 && colour.a > .75)
-						colour *= min(1.0, (.75+abs(phase-.5))/colour.a);
-				} else if (a.a > .99 && all(equal(a,b))) colour = a;
-				else if (min(a.a,b.a) > .99 && colour.a > .99) {
-					vec4 other = posePixel(1-frame,p+(1.0-float(frame)-phase)*d);
-					if (other.a > .99 && distance(other.rgb,colour.rgb) < .35)
-						colour = mix(colour,other,abs(float(frame)-phase));
-				}
-			}
 			imageStore(poseOut, id, colour);
 			return;
 		}
