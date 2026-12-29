@@ -496,6 +496,48 @@ static void find_tables(const char* adv) // where this version keeps them: by th
 	logf("sprite tables: ground %x, heroes %x, boats %x %x %x", s_terrain, s_heroes, s_boats, s_foam, s_boatflags);
 }
 
+// HotA's airships: boats of kind 100 and up, whose sprites it keeps in a place of its own. So by their names, as the map's are
+// (the game has them loaded; asked once, and then they stay).
+constexpr int AIR = 100;
+static const Def* named(const char* name)
+{
+	static std::unordered_map<std::string, const Def*> known;
+	const auto it = known.find(name);
+	if (it != known.end()) return it->second;
+	const Def* d = ((const Def*(__fastcall*)(const char*))0x55c9c0)(name);
+	if (!is_def(d) || _strnicmp(d->name, name, 12)) logf("no sprite %s", name), d = nullptr; // (it gives another one then)
+	return known[name] = d;
+}
+static const Def* ship_of(const char* adv, int kind)
+{
+	if (kind < AIR) return s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr;
+	char n[16];
+	sprintf_s(n, "AAir%02d.def", kind - AIR);
+	return named(n);
+}
+static const Def* ship_flag(const char* adv, int kind, int owner)
+{
+	if (kind < AIR) return s_boatflags ? *(Def**)(adv + s_boatflags + (kind * 8 + owner) * 4) : nullptr;
+	char n[16];
+	sprintf_s(n, "AAirF%02d%c.def", kind - AIR, "LGRDBPWK"[owner & 7]); // (as the ships' flags are: abf01l, abf01g ..)
+	return named(n);
+}
+// Its pictures: 0..9 it rises by 64 pixels, 10..34 it flies, 35..44 it comes down, 46..51 low over the ground, for a single tile.
+// t: how long it's under way, first and left: the way's length and what's left of it, in pixels.
+static int air_frame(double t, float first, float left)
+{
+	const int n = (int)(t / .036);
+	if (first <= 32) return 46 + n % 6;
+	const int down = (int)((64 - left) / 6.4f);
+	return n < 10 && n < 10 - down ? n : down > 0 ? 35 + std::min(down, 9) : 10 + n % 25;
+}
+static int air_height(int frame, bool moving) // of its flag, which is a sprite of its own: this much lower than in flight
+{
+	if (!moving) return 64;
+	static const uint8_t UP[10] = { 58, 52, 46, 40, 34, 28, 22, 16, 10, 5 };
+	return frame < 10 ? UP[frame] : frame < 35 ? 0 : frame < 45 ? UP[44 - frame] : 61;
+}
+
 // Without HotA, a hero's picture goes by the class alone, and plugins put more classes in just there: so the game's own lines
 // look it up, at 0x410180 (esi: the hero, edi: the map manager), and we come back where it has it (eax)
 static void* s_ask;
@@ -662,6 +704,8 @@ static void painted_order(std::vector<Key>& o, std::vector<uint32_t>& over) // o
 }
 
 static int s_stride; // the walking hero's picture
+static struct { double since; int x, y; float first = -1, left; } s_way; // when it left, where to, the way's length and what's left of it (pixels)
+constexpr int AIR_LOW = 64; // (an airship's flag, landed: this far down)
 static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 {
 	auto w = std::make_shared<World>();
@@ -735,6 +779,13 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 	};
 	// a hero, and what it sits on; its feet: the tile's lower edge. (x, y: map pixels of the tile)
 	struct HeroOrder { int x, y; uint32_t from, to; };
+	std::vector<Spr> marks; // on the ground: the way's arrows and the like
+	bool aloft = false; // the player's airship is under way
+	auto mark = [&](const Def* d, int f, float x, float y) {
+		if (!is_def(d) || f >= frames(d)) return;
+		const Img* i = image(d, 0, f, -2);
+		if (i->w) marks.push_back({ x, y + 32, i->u, i->v, i->w, i->h, i->ox, i->oy, i->layer, FX_FLAT | FX_PATH, 0xffff, 0, 0, 0, 0, 0, 0 });
+	};
 	std::vector<HeroOrder> placed_heroes;
 	auto hero = [&](int id, float x, float y, int face, int walk, bool active) {
 		const char* h = heroes + id * 0x492;
@@ -754,10 +805,20 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			for (; q < e; q += 0x28)
 				if (q[0x18] && *(int*)(q + 0x20) == id && q[0x24]) break;
 			const int kind = q < e ? q[0x1a] : 0;
-			if (s_foam && walk >= 0) put(*(Def**)(adv + s_foam + kind * 4), g, counter + f, -2, nullptr, x - 32, y + 32, fxs | FX_FLAT, 8, uid + 2, { 0, k.y, 1, k.x, 0 }, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
-			if (s_boatflags) put(*(Def**)(adv + s_boatflags + (kind * 8 + owner) * 4), g, counter + f, owner, nullptr, x - 32, y + 32, fxs, 8, uid + 1, k, s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr);
-			const Def* ship = s_boats ? *(Def**)(adv + s_boats + kind * 4) : nullptr;
-			if (s_boats) put(ship, g, is_def(ship) && frames(ship, g) > 34 && walk >= 0 ? 10 + f % 25 : f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
+			const Def* ship = ship_of(adv, kind);
+			if (kind >= AIR) {
+				const int af = walk >= 0 ? air_frame(now() - s_way.since, s_way.first, s_way.left) : 0, low = air_height(af, walk >= 0);
+				if (active && low < 61 && at<int>(0x6987c4)) mark(named("AAirMark.def"), std::clamp((AIR_LOW - low) / 6, 0, 10), x, y); // where it is, on the ground
+				put(ship, g, af, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
+				if (active && walk >= 0) aloft = true;
+				const size_t had = list.size();
+				put(ship_flag(adv, kind, owner), g, counter, owner, nullptr, x - 32, y + 32, fxs, 8, uid + 1, k, ship);
+				if (list.size() > had) list.back().oy += int16_t(AIR_LOW - low); // (it rises with the ship, over the same ground)
+			} else {
+				if (s_foam && walk >= 0) put(*(Def**)(adv + s_foam + kind * 4), g, counter + f, -2, nullptr, x - 32, y + 32, fxs | FX_FLAT, 8, uid + 2, { 0, k.y, 1, k.x, 0 }, ship);
+				put(ship_flag(adv, kind, owner), g, counter + f, owner, nullptr, x - 32, y + 32, fxs, 8, uid + 1, k, ship);
+				put(ship, g, is_def(ship) && frames(ship, g) > 34 && walk >= 0 ? 10 + f % 25 : f, owner, nullptr, x - 32, y + 32, fxs, 8, uid, k);
+			}
 		} else {
 			const int sex = *(int*)(at<char*>(0x67dce8) + id * 0x5c) & 1;
 			const Def* body = s_heroes ? *(Def**)(adv + s_heroes + (cls * 2 + sex) * 4) : can_ask() ? ask_body(adv, h) : nullptr;
@@ -804,11 +865,11 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 			}
 			if ((t.what == 0x22 || t.what == 8) && t.flags & 0x10 && t.setup != -1) {
 				if (t.what == 0x22) hero(t.setup, x * 32.f, y * 32.f, *(uint8_t*)(heroes + t.setup * 0x492 + 0x47), -1, false);
-				else if (s_boats) {
+				else {
 					const char* b = *(char**)(MAINP + *(uint32_t*)0x4106e1) + t.setup * 0x28;
 					static const uint8_t GROUP[8] = { 0, 1, 2, 3, 4, 3, 2, 1 };
 					const int face = b[0x1b] & 7;
-					put(*(Def**)(adv + s_boats + b[0x1a] * 4), GROUP[face], 0, -1, nullptr, x * 32.f - 32, y * 32.f + 32, face > 4 ? 128 : 0, 8, 0, { 0, y, 2, x, 0 });
+					put(ship_of(adv, b[0x1a]), GROUP[face], 0, -1, nullptr, x * 32.f - 32, y * 32.f + 32, face > 4 ? 128 : 0, 8, 0, { 0, y, 2, x, 0 });
 				}
 			}
 		}
@@ -817,6 +878,19 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		w->hero = true;
 		w->hx = *(short*)(heroes + id * 0x492) * 32.f - fx, w->hy = *(short*)(heroes + id * 0x492 + 2) * 32.f - fy;
 		const int g = *(int*)(adv + 0x1fc);
+		if (g < 5) s_way.first = -1;
+		else {
+			const char* h = heroes + id * 0x492;
+			if (s_way.first < 0) { // it sets off: to the end of the way, or as far as it gets today (arrows over 25: tomorrow)
+				s_way.x = *(int*)(h + 0x35), s_way.y = *(int*)(h + 0x39), s_way.since = now();
+				const uint16_t* path = *(uint16_t**)(adv + 0x48) + (size_t)Z * map.w * map.h;
+				auto when = [&](int x, int y) { const int p = x >= 0 && y >= 0 && x < map.w && y < map.h ? path[y * map.w + x] : 0; return p > 1000 ? 0 : (p + 24) / 25; };
+				for (int y = 0; y < map.h; y++) for (int x = 0; x < map.w; x++) if (when(x, y) == 1)
+					for (int k = 0; k < 9; k++) if (when(x + k % 3 - 1, y + k / 3 - 1) > 1) s_way.x = x, s_way.y = y;
+			}
+			s_way.left = s_way.x < 0 ? 1e6f : std::max(fabsf(w->hx - s_way.x * 32), fabsf(w->hy - s_way.y * 32));
+			s_way.first = std::max(s_way.first, s_way.left);
+		}
 		hero(id, w->hx, w->hy, *(uint8_t*)(heroes + id * 0x492 + 0x47), g >= 5 ? s_stride : -1, true);
 	}
 	// Include heroes in the topological sort so walkable/visitable ground objects on the hero's tile
@@ -850,14 +924,11 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 	for (const Key& k : order) w->spr.push_back(list[k.i]), (k.flat ? w->flats : w->stands)++;
 	if (*(int*)(adv + 0x4c)) {
 		const uint16_t* path = *(uint16_t**)(adv + 0x48) + (size_t)Z * map.w * map.h;
-		const Def* d = *(Def**)(adv + 0xb0);
-		for (int y = y0; is_def(d) && y < y1; y++)
+		for (int y = y0; y < y1; y++)
 			for (int x = x0; x < x1; x++)
-				if (const int p = path[(size_t)y * map.w + x]; p && p <= frames(d)) {
-					const Img* i = image(d, 0, p - 1, -2);
-					if (i->w) w->spr.push_back({ x * 32.f, y * 32.f + 32, i->u, i->v, i->w, i->h, i->ox, i->oy, i->layer, FX_FLAT | FX_PATH, 0xffff, 0, 0, 0, 0, 0, 0 });
-				}
+				if (const int p = path[(size_t)y * map.w + x]; p && !(aloft && p <= 25 && s_way.x >= 0 && std::max(abs(x - s_way.x), abs(y - s_way.y)) * 32 > s_way.left - 16)) p > 1000 ? mark(named("alnd.def"), p - 1001, x * 32.f, y * 32.f) : mark(*(Def**)(adv + 0xb0), p - 1, x * 32.f, y * 32.f); // (over 1000: where one may get off an airship; what it has flown over stays in there)
 	}
+	w->spr.insert(w->spr.end(), marks.begin(), marks.end());
 	return w;
 }
 

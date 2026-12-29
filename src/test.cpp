@@ -241,16 +241,17 @@ static std::string command(char* line)
 	}
 	if (o == "menu") { menu_open(!g_menu); return "ok"; }
 	if (o == "def") { sprintf(out, "%p", ((void*(__fastcall*)(const char*))0x55c9c0)(a)); return out; } // loads a sprite
-	if (o == "defdump") { // defdump NAME FILE: its first group, drawn by the game: width, height, frames; every frame on black, on yellow
+	if (o == "defdump") { // defdump NAME FILE [GROUP]: its first group, or that one, drawn by the game: width, height, frames; every frame on black, on yellow
 		char* d = ((char*(__fastcall*)(const char*))0x55c9c0)(a);
-		FILE* f = d && **(int**)(d + 0x2c) ? fopen(b, "wb") : nullptr;
+		const int g = atoi(c);
+		FILE* f = d && g < *(int*)(d + 0x28) && (*(int**)(d + 0x2c))[g] ? fopen(b, "wb") : nullptr;
 		if (!f) return "no";
-		const int w = *(int*)(d + 0x30), h = *(int*)(d + 0x34), n = *(int*)**(char***)(d + 0x1c), head[3] = { w, h, n };
+		const int w = *(int*)(d + 0x30), h = *(int*)(d + 0x34), n = *(int*)(*(char***)(d + 0x1c))[g], head[3] = { w, h, n };
 		fwrite(head, 4, 3, f);
 		std::vector<uint32_t> px((size_t)w * h);
 		for (int k = 0; k < n; k++) for (uint32_t under : { 0u, 0xffff00u }) {
 			std::fill(px.begin(), px.end(), under);
-			((void(__thiscall*)(void*, int, int, int, int, int, int, void*, int, int, int, int, int, int, int))0x47b610)(d, 0, k, 0, 0, w, h, px.data(), 0, 0, w, h, w * 4, 0, 1);
+			((void(__thiscall*)(void*, int, int, int, int, int, int, void*, int, int, int, int, int, int, int))0x47b610)(d, g, k, 0, 0, w, h, px.data(), 0, 0, w, h, w * 4, 0, 1);
 			fwrite(px.data(), 4, px.size(), f);
 		}
 		fclose(f);

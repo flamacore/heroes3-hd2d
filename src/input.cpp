@@ -13,25 +13,31 @@ static WNDPROC s_game;
 typedef int(__thiscall* mouse_t)(char*, int, int);
 static mouse_t o_mouse, o_mouse2;
 static POINT s_at; // the last mouse message's place, in the game's pixels
+static bool tile_at(const std::shared_ptr<const World>& w, int x, int y, int& tx, int& ty) // the tile under this point of the view, in our picture
+{
+	if (!cfg.on || !g_map_shown || !w || x < w->rx || y < w->ry || x >= w->rx + w->rw || y >= w->ry + w->rh) return false;
+	const float u = (x - w->rx + .5f) / w->rw, v = (y - w->ry + .5f) / w->rh;
+	float px, py;
+	if (!scene_hit(*w, hd_camera(), u, v, px, py) && // a thing: the tile that pixel is on in the game's own picture
+	    !camera_pick(hd_camera(), w->map->land[w->z], u, v, px, py)) return false;
+	tx = std::clamp((int)floorf(px / 32), -20, w->map->w + 20), ty = std::clamp((int)floorf(py / 32), -20, w->map->h + 20);
+	return true;
+}
 static int pick(mouse_t orig, char* adv, int x, int y)
 {
 	static bool inside;
 	const auto w = scene_latest();
-	const char* dlg = *(char**)(adv + 0x44);
-	float px, py;
+	int tx, ty;
 	// The map may lie some pixels off its tiles (a hero walks, ERA's smooth scrolling). Our picture has that in it, but others take it
 	// from the mouse's place: HD Mod from the message (not with ERA), ERA's plugin inside the game's function. So neither counts here.
 	int &fx = *(int*)(adv + 0xf4), &fy = *(int*)(adv + 0xf8);
 	const int ofx = fx, ofy = fy, gx = x, gy = y;
 	if (abs(x + fx - s_at.x) < abs(x - s_at.x)) x += fx;
 	if (abs(y + fy - s_at.y) < abs(y - s_at.y)) y += fy;
-	if (inside || !cfg.on || !g_map_shown || !w || !dlg || x < w->rx || y < w->ry || x >= w->rx + w->rw || y >= w->ry + w->rh ||
-	    !(scene_hit(*w, hd_camera(), (x - w->rx + .5f) / w->rw, (y - w->ry + .5f) / w->rh, px, py) || // a thing: the tile that pixel is on in the game's own picture
-	      camera_pick(hd_camera(), w->map->land[w->z], (x - w->rx + .5f) / w->rw, (y - w->ry + .5f) / w->rh, px, py))) return orig(adv, gx, gy);
+	if (inside || !*(char**)(adv + 0x44) || !tile_at(w, x, y, tx, ty)) return orig(adv, gx, gy);
 	uint16_t &ex = *(uint16_t*)(adv + 0xe4), &ey = *(uint16_t*)(adv + 0xe6);
 	const uint16_t ox = ex, oy = ey;
 	const int X = (int16_t)(ox << 6) >> 6, Y = (int16_t)(oy << 6) >> 6;
-	const int tx = std::clamp((int)floorf(px / 32), -20, w->map->w + 20), ty = std::clamp((int)floorf(py / 32), -20, w->map->h + 20);
 	const int dx = tx - X, dy = ty - Y, k = std::clamp(dx, 1, w->rw / 32 - 1), m = std::clamp(dy, 1, w->rh / 32 - 1);
 	int &cx = *(int*)(adv + 0xec), &cy = *(int*)(adv + 0xf0);
 	const bool same = cx == dx && cy == dy;
@@ -46,6 +52,24 @@ static int pick(mouse_t orig, char* adv, int x, int y)
 }
 static int __fastcall h_mouse(char* adv, int, int x, int y) { return pick(o_mouse, adv, x, y); }   // the player's turn
 static int __fastcall h_mouse2(char* adv, int, int x, int y) { return pick(o_mouse2, adv, x, y); } // another's
+
+// Dimension Door, Scuttle Boat and leaving HotA's airship let the player choose a tile: windows with nothing but the map in them, which
+// take the mouse's place / 32 themselves (and HD Mod the spell's reach). So they get the tile's place in the game's own flat view.
+static bool choosing()
+{
+	const char* d = at<char*>(0x6992d0), *map = at<char*>(0x6992b8);
+	if (!d || !map || !(d = *(char**)(d + 0x54)) || !(map = *(char**)(map + 0x44)) || d == map) return false; // (the uppermost window)
+	const char* const* item = *(char***)(d + 0x34);
+	const char* view = *(char**)(map + 0x50);
+	return item && *(char***)(d + 0x38) == item + 1 && *item && view && !memcmp(*item + 0x18, view + 0x18, 8);
+}
+static LPARAM chosen(LPARAM l)
+{
+	int x, y;
+	if (!g_map_shown || !choosing() || !tile_at(scene_latest(), (short)LOWORD(l), (short)HIWORD(l), x, y)) return l;
+	const uint16_t* v = (uint16_t*)(at<char*>(0x6992b8) + 0xe4); // where the view starts: 10 bits each
+	return MAKELPARAM((x - ((int16_t)(v[0] << 6) >> 6)) * 32 + 16, (y - ((int16_t)(v[1] << 6) >> 6)) * 32 + 16);
+}
 
 // A right click's window opens at its tile's place in the game's own flat view, 32 pixels a tile. So for that long the view
 // starts where the tile lies under the mouse (g_view_shift: our picture stays).
@@ -320,6 +344,7 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 	}
 	if (mouse && m != WM_MOUSEWHEEL) { const POINT p = in_town({ (short)LOWORD(l), (short)HIWORD(l) }); l = MAKELPARAM(p.x, p.y); }
 	if (m == WM_MOUSEMOVE) g_mouse_u = (float)(short)LOWORD(l) / g_game_w, g_mouse_v = (float)(short)HIWORD(l) / g_game_h;
+	if (mouse && m != WM_MOUSEWHEEL) l = chosen(l);
 	if (g_town_shown && mouse && m != WM_MOUSEWHEEL) {
 		const auto f = scene_latest();
 		if (f && f->rw > 0 && f->rh > 0) {
