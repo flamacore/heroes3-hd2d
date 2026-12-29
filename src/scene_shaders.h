@@ -37,6 +37,7 @@ float shoreAt(vec2 p) // smooth between the cells
 	return (texture(u_shore, a).r * g0.x + texture(u_shore, vec2(b.x, a.y)).r * g1.x) * g0.y + (texture(u_shore, vec2(a.x, b.y)).r * g0.x + texture(u_shore, b).r * g1.x) * g1.y;
 }
 uniform float u_level;    // its level (from the ground)
+uniform vec4 u_win;       // the composed ground: origin, 1 / size
 )";
 
 // the game's tiles put together for the ground in sight, a texel per pixel of theirs: land, rivers over it, roads
@@ -327,7 +328,6 @@ layout(binding = 1) uniform sampler2D u_comp;  // COMPOSE_FS
 #endif
 layout(binding = 2) uniform sampler2D u_ckind;
 layout(binding = 3) uniform usampler2D u_cell;
-uniform vec4 u_win;    // the composed ground: origin, 1 / size
 uniform vec4 u_lev;    // the map's size (tiles), level, detail
 vec4 cubicComp(vec2 t, vec2 sz) // Catmull-Rom in 9 bilinear looks: enlarged, the art keeps its edges without the squares
 {
@@ -380,7 +380,6 @@ layout(location = 6) out vec4 o_more;    // relief + 4 x gloss, or the way past 
 static const char* GROUND_FS = R"(
 in vec3 v_w;
 in vec3 v_n;
-uniform vec3 u_sunw;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
 layout(binding = 4) uniform sampler2D u_hexes; // 17 x 11: can be reached, under the mouse, marked, the grid
@@ -414,16 +413,28 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 }
 void main()
 {
-	vec2 dx = dFdx(v_w.xy), dy = dFdy(v_w.xy);
-	float b, bs;
-	vec3 c = groundAt(v_w.xy, dx, dy, true, b);
-	groundAt(v_w.xy + normalize(u_sunw.xy + 1e-5) * max(1.0, 0.8 * length(dx)), dx, dy, false, bs); // its height a step toward the sun
-	float relief = clamp((b - bs) * 0.28, -0.15, 0.15);
-	vec4 k = texture(u_ckind, (v_w.xy - u_win.xy) * u_win.zw);
+	vec2 dx = dFdx(v_w.xy), dy = dFdy(v_w.xy), at_ = v_w.xy, slope = vec2(0.0), shaped = vec2(1.0);
+	float b, bs, relief, wet = shoreAt(v_w.xy);
+	vec3 n = normalize(v_n);
+	bool deep = u_relq.w > 0.0;
+	if (deep) {
+		float px = max(length(dx), length(dy)), lod = max(log2(px * u_relq.z), 0.0), calm = calmAt(wet);
+		vec3 V = v_w - u_eye.xyz;
+		vec2 way = V.xy / max(-V.z, 0.35 * length(V.xy)) * u_rel.x * calm;
+		if (u_rel.x > 0.0 && calm > 0.0) at_ = reliefAt(at_, way, lod);
+		if (calm > 0.0) shaped = reliefLight(at_, 8.0 * calm, px, lod, n, u_sunw, slope);
+	}
+	vec3 c = groundAt(at_, dx, dy, true, b);
+	if (deep) relief = reliefOut(shaped.x), c *= shaped.y;
+	else {
+		groundAt(v_w.xy + normalize(u_sunw.xy + 1e-5) * max(1.0, 0.8 * length(dx)), dx, dy, false, bs); // its height a step toward the sun
+		relief = clamp((b - bs) * 0.28, -0.15, 0.15);
+	}
+	vec4 k = texture(u_ckind, (at_ - u_win.xy) * u_win.zw);
 	vec3 e = vec3(0.0);
 	float t = u_eye.w, gloss = 0.0;
 	if (k.r > 0.02) { // lava: a crust that drifts over the glow
-		vec2 q = v_w.xy * 0.05;
+		vec2 q = at_ * 0.05;
 		float n = fbm(q + vec2(t * 0.06, t * 0.03) + fbm(q * 1.7 - t * 0.04)), hot = smoothstep(0.35, 0.62, n);
 		vec3 glow = mix(vec3(0.95, 0.16, 0.02), vec3(1.0, 0.72, 0.22), hot);
 		float w = smoothstep(0.1, 0.6, k.r);
@@ -431,15 +442,14 @@ void main()
 		e = glow * w * (0.55 + 1.1 * hot) * (0.9 + 0.1 * sin(t * 1.3 + v_w.x * 0.02));
 	}
 	gloss = max(k.b * 0.8, k.g * 0.6);
-	if (u_fight.w > 0.5) hexes(v_w.xy - u_fight.xy, max(length(dx), length(dy)), c, e);
-	vec3 n = normalize(v_n);
+	if (u_fight.w > 0.5) hexes(at_ - u_fight.xy, max(length(dx), length(dy)), c, e);
 	if (u_fight.w > 0.5) { // the mountains around a battlefield
 		float r = fbm(v_w.xy / 46.0), s = fbm(vec2(v_w.x * 0.7 + v_w.y * 0.4, v_w.z * 2.2 + r * 30.0) / 17.0), g = fbm(v_w.xy / 9.0), steep = 1.0 - n.z;
 		c = mix(c, u_rock.rgb * (0.30 + 0.75 * s + 0.65 * g), smoothstep(0.05, 0.17, steep + (r - 0.5) * 0.16) * smoothstep(20.0, 90.0, v_w.z));
 		c = mix(c, vec3(0.90, 0.94, 1.0) * (0.8 + 0.3 * g), clamp(u_rock.a, 0.0, 1.0) * smoothstep(330.0, 450.0, v_w.z * max(u_rock.a, 1.0) + (r - 0.5) * 240.0) * smoothstep(0.62, 0.30, steep));
 	}
-	float wet = shoreAt(v_w.xy);
 	c *= 1.0 - 0.3 * smoothstep(-9.0, -1.0, wet); // the bank is damp
+	n = normalize(n - vec3(clamp(slope * 0.7, -1.0, 1.0), 0.0) * n.z);
 	o_color = o_albedo = vec4(c, 1.0);
 	o_normal = vec4(dirView(n), 1.0);
 	o_emit = vec4(e, 0.0);
@@ -782,12 +792,21 @@ void main()
         e = lamp * smoothstep(0.6, 0.85, hi) * smoothstep(0.25, 0.5, hi - lo) * 1.6 * u_cardp.w * ((v_fx & 2) != 0 ? 1.0 : u_cardp.x);
 	}
 	if ((v_fx & 16) != 0) e = rgb * (u_nearer == 0.0 ? 0.35 : 0.08);
+	float more = flat_ ? 0.0 : 10.0;
+	if (flat_ && u_relq.w > 0.0 && (v_fx & 16) == 0) { // a meadow, a crack: it has the relief of the ground it lies on
+		vec2 p = u_eye.xy + turn(vec3(v_view.x, -v_view.y * u_cam.x - v_view.z * u_cam.y, 0.0), -u_cam.w).xy, slope;
+		float px = length(fwidth(v_uv)) * 0.7071, calm = calmAt(shoreAt(p));
+		if (calm > 0.0) {
+			vec2 s = reliefLight(p, 8.0 * calm, px, max(log2(px * u_relq.z), 0.0) + 1.5, vec3(0.0, 0.0, 1.0), u_sunw, slope); // (softer: what grows fills the cracks)
+			rgb *= s.y, more = reliefOut(s.x), n = normalize(n - vec3(clamp(slope * 0.7, -1.0, 1.0), 0.0));
+		}
+	}
 	float d = step(0.5, a);
 	o_color = vec4(rgb, a);
 	o_albedo = vec4(rgb, d);
 	o_normal = vec4(dirView(n), d);
 	o_emit = vec4(e, a);
-	o_depth = vec4(v_view.z - (flat_ ? 0.0 : 0.5), flat_ ? 1.0 : 3.0, 0.0, d), o_more = vec4(flat_ ? 0.0 : 10.0, 0.0, 0.0, d);
+	o_depth = vec4(v_view.z - (flat_ ? 0.0 : 0.5), flat_ ? 1.0 : 3.0, 0.0, d), o_more = vec4(more, 0.0, 0.0, d);
 	o_motion = vec4(v_motion, 0.0, d);
 }
 #endif

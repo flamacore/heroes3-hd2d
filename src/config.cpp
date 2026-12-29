@@ -48,6 +48,13 @@ const Opt OPTS[] = {
 	F(battle_tall, "Height of things", "Creatures, heroes, obstacles: 1 as the artists drew them, from every angle", .6f, 1.6f),
 	F(battle_hexes, "Hexagons", "How strongly the grid and reachable hexes shine", 0, 2),
 	F(battle_grass, "Grass", nullptr, 0, 2),
+	I(field_3d, "3D ground", "The battlefield's ground gets a relief: depth when the camera moves, light and shadows on every bump. The map has its own values, under Ground and water", 0, 1, nullptr),
+	F(field_depth, "Depth (parallax)", "How far it goes down between the bumps, in the game's pixels. 0: only light and shadow", 0, 60),
+	F(field_light, "Relief", "How strongly the sun and the fires shape the bumps", 0, 6),
+	F(field_shadow, "Shadows of the bumps", nullptr, 0, 4),
+	F(field_hollows, "Dark hollows", "Darker between the bumps, brighter on top", 0, 5),
+	F(field_bumps, "Size of the bumps", "Small: sharp and gritty. Large: soft and broad", .25f, 8),
+	F(field_own, "Stones, ripples, cracks", "What the artists had no pixels for, by the kind of ground. 0: only what they painted", 0, 4),
 	H("Towns"),
 	I(town, "Towns in 3D", "Off: the game's own picture. Towns that a mod paints stay as the mod shows them", 0, 1, nullptr),
 	F(town_size, "Town size", "Less than 1: the whole town screen smaller, in the middle", .4f, 1),
@@ -82,6 +89,7 @@ const Opt OPTS[] = {
 	H("Light and shadow"),
 	F(sun, "Sunlight", "0: night, only fires, magic and lamps give light", 0, 2),
 	F(sky, "Sky light", "What the sun doesn't reach: lower for darker shadows, higher for a bright night", 0, 3),
+	F(underground, "Underground darkness", "The map's second level and battles in caves. 0: as bright as above ground, 1: a dim cave, more: darker still, and fires, magic and lava stand out", 0, 3),
 	F(sun_elevation, "Sun height", nullptr, 10, 85),
 	F(sun_azimuth, "Sun direction", "Clockwise from the top of the map", 0, 360),
 	I(shadows, "Sun shadows", nullptr, 0, 2, "Off\0Medium\0High\0"),
@@ -94,6 +102,14 @@ const Opt OPTS[] = {
 	F(relief, "Sprite relief", nullptr, 0, 2),
 	H("Ground and water"),
 	F(detail, "Ground detail", nullptr, 0, 2),
+	I(ground_3d, "3D ground", "The map's ground gets a relief: depth when the camera moves, light and shadows on every bump. Battlefields have their own values, under Battles", 0, 1, nullptr),
+	F(ground_depth, "Depth (parallax)", "How far it goes down between the bumps, in the game's pixels. 0: only light and shadow", 0, 60),
+	F(ground_light, "Relief", "How strongly the sun and the fires shape the bumps", 0, 6),
+	F(ground_shadow, "Shadows of the bumps", nullptr, 0, 4),
+	F(ground_hollows, "Dark hollows", "Darker between the bumps, brighter on top", 0, 5),
+	F(ground_bumps, "Size of the bumps", "Small: sharp and gritty. Large: soft and broad", .25f, 8),
+	F(ground_own, "Stones, ripples, cracks", "What the artists had no pixels for, by the kind of ground. 0: only what they painted", 0, 4),
+	I(ground_quality, "Relief quality", "On the map and in battles; lower is faster", 0, 3, "Low\0Medium\0High\0Ultra\0"),
 	F(wave_height, "Waves", nullptr, 0, 2.5f),
 	F(water_scale, "Water scale", "Larger: broader waves and a pattern that repeats less often", .4f, 4),
 	F(foam, "Foam", nullptr, 0, 2),
@@ -212,4 +228,6 @@ void config_preset(int level)
 	c.bloom = level < 2 ? 0 : level == 2 ? .25f : .5f;
 	c.haze = level < 2 ? 0 : level == 2 ? .6f : 1.5f;
 	c.dof = level > 2 ? .2f : 0;
+	c.ground_3d = c.field_3d = level > 1;
+	c.ground_quality = level > 2 ? level - 1 : 0;
 }

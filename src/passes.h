@@ -346,7 +346,7 @@ void main()
 	// the shade, where the sky still lights them
 	float rb = dz.g < 1.5 ? texture(u_more, v_uv).r : 0.0, gloss = floor((rb + 2.0) / 4.0); // relief + 4 x gloss (render.cpp)
 	rb -= 4.0 * gloss, gloss /= 63.0;
-	shade *= clamp(1.0 + 3.0 * rb * mix(0.35, 1.0, lit), 0.25, 2.5);
+	shade *= clamp(1.0 + 3.0 * rb * mix(0.35, 1.0, lit), 0.08, 4.0);
 	// up to 1 the sun shapes the game's own lighting; past it, it shines harder on what it reaches, by how squarely
 	float s1 = min(u_sun.w, 1.0), s2 = max(u_sun.w - 1.0, 0.0) * 0.5; // at 3: twice as bright in full sun
 	float direct = lit * smoothstep(0.0, 0.3, ndl) * (0.35 + 0.65 * clamp(ndl, 0.0, 1.0));

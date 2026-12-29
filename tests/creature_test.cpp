@@ -1,5 +1,6 @@
 // Standalone x86 test. No Heroes III files needed.
 #include "creature_motion.h"
+#include "relief.h"
 #include "scene_shaders.h"
 #include "passes.h"
 #include <cassert>
@@ -139,7 +140,7 @@ static void gpu()
 	const std::string sc = SCENE, sh = std::string("#version 460 core\n#define SHADOW\n") + (SCENE + 18);
 	assert(gl_program("fog", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, std::string(COMMON) + LIGHT_FS } }));
 	const std::string card = std::string(CARD_ART) + ENLARGE + CARD_FS;
-	assert(gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + card } }));
+	assert(gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + RELIEF + GBUF + card } }));
 	assert(gl_program("shadows", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sh + card } }));
 	GLuint atlas;
 	glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &atlas);

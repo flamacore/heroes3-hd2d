@@ -17,6 +17,7 @@ struct Config {
 	float tall = 1.09f;           // things: 1 as they are drawn
 	int smooth = 1;           // moving things and scrolling between two of the game's steps
 	int animation_interp = 0;
+	float underground = 0.08f;    // how dim it is down there: 0 as above ground, 1 a cave
 	float sky = 0.79f;            // the light that isn't the sun's; it goes with the sun: at 0, night
 	float sun = 1.27f, sun_elevation = 56, sun_azimuth = 177; // azimuth: clockwise from north
 	int shadows = 2;          // sun shadow map: 0 off, 1 2048, 2 4096
@@ -27,6 +28,11 @@ struct Config {
 	int taa = 1;
 	float sharpen = 0.27f;
 	float detail = 1.71f;      // fine structure added to the ground
+	int ground_3d = 1;        // the ground has a relief (relief.h)
+	float ground_depth = 21, ground_light = 1.32f, ground_shadow = 1.86f, ground_hollows = .34f, ground_bumps = 3.08f, ground_own = .56f;
+	int field_3d = 1;         // the same for battlefields, which one sees from lower down
+	float field_depth = 6, field_light = .9f, field_shadow = .8f, field_hollows = .8f, field_bumps = 1.2f, field_own = .8f;
+	int ground_quality = 2;   // of both
 	float water_scale = 1, wave_height = 2.34f, foam = 2, water_clarity = 1.93f, mirror = 1.01f;
 	float relief = 1.41f;
 	float star_density = .5f, star_brightness = 1, star_twinkle = 1, star_motion = 1;

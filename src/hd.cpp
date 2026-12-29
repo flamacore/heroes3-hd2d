@@ -4,6 +4,7 @@
 // shafts, depth of field, and TAA or DLSS; ray tracing by the helper (rt_bridge.cpp).
 #include "gfx.h"
 #include "scene_shaders.h"
+#include "relief.h"
 #include "creature_motion.h"
 #include "passes.h"
 #include "rt.h"
@@ -22,7 +23,7 @@ static V3 cross(V3 a, V3 b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * 
 static V3 norm(V3 a) { float l = sqrtf(dot(a, a)); return l > 0 ? a * (1 / l) : V3{ 0, 0, 1 }; }
 
 // ---------------------------------------------------------------- state
-static GLuint p_compose, p_ground, p_gshadow, p_sea, p_card, p_cshadow, p_ao, p_blur, p_light, p_shaft, p_down, p_up, p_tone, p_taa, p_sharp,
+static GLuint p_compose, p_height, p_ground, p_gshadow, p_sea, p_card, p_cshadow, p_ao, p_blur, p_light, p_shaft, p_down, p_up, p_tone, p_taa, p_sharp,
 	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke, p_fogs;
 static GLuint s_vao, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
 static size_t s_inst_size;
@@ -30,7 +31,7 @@ static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
-static struct { GLuint fbo, tex[2], tags; int w, h, x, y, filter; uint32_t key; } s_comp; // the game's tiles in sight put together; the filter's texels (art.cpp)
+static struct { GLuint fbo, tex[2], tags; int w, h, x, y, filter; uint32_t key; GLuint high_fbo, high; int up, want; float bumps, own; bool raised; } s_comp; // the game's tiles in sight put together; the filter's texels (art.cpp)
 static GLuint t_tags;                              // ... and the atlas'
 static std::unordered_map<uint32_t, int> s_tagged; // by atlas place: the filter that has seen the picture
 static int s_hist, s_focus, s_fno;
@@ -144,8 +145,8 @@ static void art_programs(int filter) // what draws the art, with that filter in 
 	static GLuint ground[7], card[7];
 	if (!ground[filter]) {
 		const std::string sc = SCENE, def = filter ? "#define FILTER " + std::to_string(filter) + "\n" : "", big = art_tagged(filter) ? ART_FILTER : "";
-		ground[filter] = gl_program("ground", { { GL_VERTEX_SHADER, sc + GROUND_VS }, { GL_FRAGMENT_SHADER, sc + "layout(binding = 1) uniform sampler2D u_comp;\n#define ART(p) texelFetch(u_comp, clamp(p, ivec2(0), textureSize(u_comp, 0) - 1), 0)\nlayout(binding = 12) uniform sampler2D u_tags;\n#define TAG(p) texelFetch(u_tags, clamp(p, ivec2(0), textureSize(u_tags, 0) - 1), 0)\n" + def + big + ENLARGE + GROUND_LIB + GBUF + GROUND_FS } });
-		card[filter] = gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + def + CARD_ART + big + ENLARGE + CARD_FS } });
+		ground[filter] = gl_program("ground", { { GL_VERTEX_SHADER, sc + GROUND_VS }, { GL_FRAGMENT_SHADER, sc + "layout(binding = 1) uniform sampler2D u_comp;\n#define ART(p) texelFetch(u_comp, clamp(p, ivec2(0), textureSize(u_comp, 0) - 1), 0)\nlayout(binding = 12) uniform sampler2D u_tags;\n#define TAG(p) texelFetch(u_tags, clamp(p, ivec2(0), textureSize(u_tags, 0) - 1), 0)\n" + def + big + ENLARGE + GROUND_LIB + RELIEF + GBUF + GROUND_FS } });
+		card[filter] = gl_program("sprites", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sc + RELIEF + GBUF + def + CARD_ART + big + ENLARGE + CARD_FS } });
 	}
 	p_ground = ground[filter], p_card = card[filter];
 }
@@ -154,6 +155,7 @@ void hd_init()
 {
 	const std::string sc = SCENE, sh = std::string("#version 460 core\n#define SHADOW\n") + (SCENE + 18);
 	p_compose = gl_program("ground tiles", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, COMPOSE_FS } });
+	p_height = gl_program("ground relief", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, HEIGHT_FS } });
 	p_battle = gl_program("battlefield", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, BATTLE_FS } });
 	p_grass = gl_program("grass", { { GL_VERTEX_SHADER, sc + GROUND_LIB + GRASS_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + GRASS_FS } });
 	art_programs(0);
@@ -462,15 +464,48 @@ static int art_tags(const World& w) // the filter for this picture, once it has 
 	return f;
 }
 
+struct Relief { int on; float depth, light, shadow, hollows, bumps, own; };
+static Relief relief_of(const World& f) // the player's values: the map's or the battlefields'
+{
+	const Config& c = cfg;
+	return f.battle ? Relief{ c.field_3d, c.field_depth, c.field_light, c.field_shadow, c.field_hollows, c.field_bumps, c.field_own }
+		: Relief{ c.ground_3d, c.ground_depth, c.ground_light, c.ground_shadow, c.ground_hollows, c.ground_bumps, c.ground_own };
+}
+static void raise(const World& f) // the ground's relief, from its picture
+{
+	const Relief r = relief_of(f);
+	const int up = cfg.ground_quality > 0 && s_comp.w * s_comp.h < 3000000 ? 2 : 1;
+	if (!r.on || (s_comp.raised && s_comp.bumps == r.bumps && s_comp.own == r.own && s_comp.want == up)) return;
+	if (s_comp.want != up) glDeleteFramebuffers(1, &s_comp.high_fbo), glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
+	s_comp.raised = true, s_comp.bumps = r.bumps, s_comp.own = r.own, s_comp.want = up;
+	if (!s_comp.high) for (s_comp.up = up; s_comp.up; s_comp.up--) { // (0: no room for it)
+		s_comp.high = map_texture(GL_R16, s_comp.w * s_comp.up, s_comp.h * s_comp.up, GL_LINEAR, 7);
+		if (gl_has(s_comp.high)) { glTextureParameterf(s_comp.high, GL_TEXTURE_MAX_ANISOTROPY, 1.f), glCreateFramebuffers(1, &s_comp.high_fbo), glNamedFramebufferTexture(s_comp.high_fbo, GL_COLOR_ATTACHMENT0, s_comp.high, 0); break; }
+		glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
+	}
+	if (!s_comp.high) return;
+	glBindFramebuffer(GL_FRAMEBUFFER, s_comp.high_fbo);
+	glViewport(0, 0, s_comp.w * s_comp.up, s_comp.h * s_comp.up);
+	glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
+	glUseProgram(p_height);
+	glUniform4i(L(p_height, "u_org"), s_comp.x, s_comp.y, s_mapw, s_maph), glUniform1i(L(p_height, "u_level"), f.z);
+	glUniform1i(L(p_height, "u_kind"), f.map->paint.empty() ? -1 : std::clamp((int)f.map->ground, 0, 11));
+	glUniform4f(L(p_height, "u_make"), (float)s_comp.up, r.bumps, r.own, 0);
+	glBindTextureUnit(0, t_cell), glBindTextureUnit(1, t_tiles), glBindTextureUnit(2, s_comp.tex[0]);
+	fs_pass();
+	glGenerateTextureMipmap(s_comp.high);
+}
+
 static void compose(const World& f, int filter) // the ground's picture, a texel per pixel of the game's
 {
 	const uint32_t key = (uint32_t)(f.wx + 64) | (uint32_t)(f.wy + 64) << 9 | (uint32_t)f.z << 18 | 1u << 31;
 	const int w = f.wn * 32, h = f.wm * 32;
 	if (w <= 0 || h <= 0 || (key == s_comp.key && filter == s_comp.filter && w <= s_comp.w && h <= s_comp.h)) return;
-	s_comp.key = key, s_comp.filter = filter, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32;
+	s_comp.key = key, s_comp.filter = filter, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32, s_comp.raised = false;
 	if (w > s_comp.w || h > s_comp.h) {
 		s_comp.w = std::max(w, s_comp.w), s_comp.h = std::max(h, s_comp.h);
 		glDeleteTextures(2, s_comp.tex), glDeleteTextures(1, &s_comp.tags), s_comp.tags = 0;
+		glDeleteFramebuffers(1, &s_comp.high_fbo), glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
 		const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
 		for (int i = 0; i < 2; i++) {
 			s_comp.tex[i] = map_texture(GL_RGBA8, s_comp.w, s_comp.h, GL_LINEAR, 7);
@@ -630,12 +665,13 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	static const struct { float az, el, power; } SUN[12] = { { 226, 44, 1 }, { 214, 54, 1 }, { 214, 40, 1 }, { 338, 17, .75f }, { 222, 52, .8f }, { 200, 62, .40f }, { 218, 42, 1 }, { 214, 58, 1 }, { 222, 44, 1 }, { 352, 16, 1 }, { 138, 46, 1 }, { 24, 40, .8f } }; // where each town's painter had it
 	const float dusk = town && !under && town->type != 11 ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
 	const auto& own = SUN[town ? town->type : 0];
+	auto deep = [&](float v) { return under ? powf(v, h.underground) : 1.f; }; // what the depth leaves of a light
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
 	const V3 sunw = { sinf(az) * cosf(el), -cosf(az) * cosf(el), sinf(el) }, sun = dir_view(sunw);
-	const float shine = h.sun * (1 - .62f * dusk) * (town ? own.power : 1.f), power = shine * (under ? .45f : 1.f), warm = std::max(d4, 0.f), cool = std::max(-d4, 0.f);
+	const float shine = h.sun * (1 - .62f * dusk) * (town ? own.power : 1.f), power = shine * deep(.45f), warm = std::max(d4, 0.f), cool = std::max(-d4, 0.f);
 	const float day_ = std::min(h.sun * (1 - .62f * dusk), 1.f), sky = (town ? std::max(h.sky, 0.f) * .5f + .5f : std::max(h.sky, 0.f)) * (.32f + .68f * day_), share = std::max(.62f, h.shadow_strength), all = sky * (1 - share) + day_ * share, night = std::max(std::clamp(1 - all * 1.4f, 0.f, 1.f), .8f * dusk);
-	const V3 sunc = under ? V3{ .70f, .82f, 1.f } : V3{ 1.f, .95f - .17f * warm - .05f * cool, .86f - .36f * warm - .04f * cool };
-	V3 ambient = under ? V3{ .74f, .78f, .92f } : V3{ 1.f + .05f * warm, 1.f - .04f * warm - .02f * cool, 1.f - .14f * warm + .03f * cool };
+	const V3 sunc = under ? V3{ deep(.70f), deep(.82f), 1.f } : V3{ 1.f, .95f - .17f * warm - .05f * cool, .86f - .36f * warm - .04f * cool };
+	V3 ambient = under ? V3{ deep(.74f), deep(.78f), deep(.92f) } : V3{ 1.f + .05f * warm, 1.f - .04f * warm - .02f * cool, 1.f - .14f * warm + .03f * cool };
 	ambient = { ambient.x * (1 - .42f * (1 - day_)), ambient.y * (1 - .22f * (1 - day_)), ambient.z * (1 + .2f * (1 - day_)) }; // the moon's
 
 	// the sprites at this moment
@@ -809,7 +845,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		} else glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
 	}
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
-	if (!town) compose(b, filter);
+	if (!town) { compose(b, filter); raise(b); }
 
 	prof("sprites");
 	const TownLight tl = { night, { sunw.x, sunw.y, sunw.z }, all, { ambient.x, ambient.y, ambient.z }, { town ? b.map->sky[1][0] : 0, town ? b.map->sky[1][1] : 0, town ? b.map->sky[1][2] : 0 } };
@@ -937,8 +973,17 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	scene_uniforms(p_ground, sw, sh, jx, jy, time);
 	glUniform4f(L(p_ground, "u_grid"), gx0, gy0, step, 0);
 	glBindTextureUnit(12, s_comp.tags);
-	glUniform3f(L(p_ground, "u_sunw"), sunw.x, sunw.y, sunw.z);
 	glUniform4fv(L(p_ground, "u_rock"), 1, b.map->rock);
+	static const float DOWN[4] = { 8, 16, 32, 64 }, SUNWARD[4] = { 4, 7, 12, 20 };
+	const int gq = std::clamp(h.ground_quality, 0, 3);
+	const Relief r = relief_of(b);
+	auto relief = [&](GLuint p, bool on) {
+		glUniform4f(L(p, "u_rel"), r.depth, r.light, r.shadow, r.hollows);
+		glUniform4f(L(p, "u_relq"), DOWN[gq], SUNWARD[gq], (float)std::max(s_comp.up, 1), on && r.on && s_comp.high);
+		glUniform3f(L(p, "u_sunw"), sunw.x, sunw.y, sunw.z);
+		glBindTextureUnit(5, s_comp.high);
+	};
+	relief(p_ground, true);
 	glUniform4f(L(p_ground, "u_fight"), (float)b.map->ox, (float)b.map->oy, h.battle_hexes, !fight ? 0.f : b.map->special == 6 ? 2.f : 1.f);
 	if (fight) {
 		static float s[187][4];
@@ -996,6 +1041,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	scene_uniforms(p_card, sw, sh, jx, jy, time);
 	creature::bind();
 	glUniform1f(L(p_card, "u_nearer"), fight ? 10.f : 0.f);
+	relief(p_card, !fight && !town);
 	glUniform4f(L(p_card, "u_cardp"), night, h.relief, h.contact, h.lights > 0 ? 1.f : 0.f);
 	glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape), glBindTextureUnit(12, t_tags);
 	glBindVertexArray(s_vao);
@@ -1132,7 +1178,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	set_common(p_smoke, sw, sh, mw, mh);
 	glUniform3f(L(p_smoke, "u_part"), shx, shy, (float)part);
 	tex(p_smoke, 0, "u_depth", depth), tex(p_smoke, 1, "u_fog", t_fogs.tex[0]), tex(p_smoke, 2, "u_noise", t_noise), tex(p_smoke, 3, "u_vol", t_vol);
-	glUniform4f(L(p_smoke, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * (under ? .45f : 1.f), (float)drift, (float)(fno % 64));
+	glUniform4f(L(p_smoke, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * deep(.45f), (float)drift, (float)(fno % 64));
 	glUniform4f(L(p_smoke, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y), glUniform4f(L(p_smoke, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
 	glUniform4f(L(p_smoke, "u_sunw"), sunw.x, sunw.y, sunw.z, power), glUniform3f(L(p_smoke, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_smoke, "u_ambient"), ambient.x, ambient.y, ambient.z);
 	glUniform1f(L(p_smoke, "u_all"), all), glUniform1f(L(p_smoke, "u_flat"), thing_height() / s_eye.c), glUniform1f(L(p_smoke, "u_time"), time);
@@ -1178,13 +1224,13 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const V3 up = dir_view({ 0, 0, 1 });
 	glUniform3f(L(p_light, "u_up"), up.x, up.y, up.z);
 	glUniform3f(L(p_light, "u_skyh"), skyh.x, skyh.y, skyh.z), glUniform3f(L(p_light, "u_skyz"), skyz.x, skyz.y, skyz.z), glUniform3f(L(p_light, "u_tint"), .10f, .34f, .42f);
-	if (fight || town) { const float k = under ? .4f : 1.f; glUniform3f(L(p_light, "u_hazecol"), sk1.x * k, sk1.y * k, sk1.z * k); }
+	if (fight || town) { const float k = deep(.4f); glUniform3f(L(p_light, "u_hazecol"), sk1.x * k, sk1.y * k, sk1.z * k); }
 	else glUniform3f(L(p_light, "u_hazecol"), .60f + .22f * warm, .68f - .04f * warm, .74f - .18f * warm);
 	glUniform4f(L(p_light, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y);
 	glUniform4f(L(p_light, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
 	glUniform1i(L(p_light, "u_border"), h.map_border);
 	glUniform4f(L(p_light, "u_stars"), h.star_density, h.star_brightness, h.star_twinkle, h.star_motion);
-	glUniform4f(L(p_light, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * (under ? .45f : 1.f), time, thing_height() / s_eye.c);
+	glUniform4f(L(p_light, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * deep(.45f), time, thing_height() / s_eye.c);
 	lights_to(p_light);
 	fs_pass();
 	glBindSampler(5, 0);

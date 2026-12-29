@@ -8,7 +8,7 @@ Nothing is stored: every picture is taken from the running game after the game h
 
 ## The adventure map (`src/record.cpp`, `src/hd.cpp`)
 - The game's map painter is replaced by one that collects, for a wider piece of the map than the flat view shows, every tile and object with its place.
-- **Ground:** the game's own terrain tiles on a surface with coded fine relief. The unexplored parts are a layer of moving, lit smoke that a ray marches through, or plain black when it is switched off.
+- **Ground:** the game's own terrain tiles on a surface with coded fine relief. The relief (`src/relief.h`) is a height worked out from the tiles' own light and dark, with stones, ripples or cracks added by the kind of ground. A ray follows it for the depth between the bumps, and a second one towards the sun for their shadows. Battlefields get the same with their own values. The unexplored parts are a layer of moving, lit smoke that a ray marches through, or plain black when it is switched off.
 - **Sea and rivers:** an FFT ocean in three cascades, tiled so that nothing repeats, with foam, clear shallows, and what stands at the water mirrored in it.
 - **Things** are drawn exactly as their artists painted them, upright and facing the screen, the same height from any angle. A shape worked out from each picture gives them depth, for shadows, light and what covers what.
 - **Where things meet the ground:** they cover each other in the order of the game's own lists for each tile, not simply row by row. The contact shadow follows the outline of a thing's lower edge, and where that edge is broad (mountains, hills, huts) it melts into the ground.
@@ -82,6 +82,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Battles | `battle` | 1 | 0 or 1 | Battles in 3D. Off: the game's own picture |
 | Battles | `battle_aim` | 0 | 0 hexes, 1 creatures | Mouse points at. Hexes: the one under the cursor, as in the original game. Creatures: their whole body, also where it hides the hexes behind it |
 | Battles | `creature_interp` | 0 | 0 off, 1 2x, 2 4x, 3 adaptive | Creature animation. Poses between the drawn ones, worked out on the graphics card; adaptive follows the frame rate |
+| Battles | `mod_fields` | 1 | 0 or 1 | Battlefields of mods. On: with the background their artists painted. Off: our own land grows around them |
 | Battles | `battle_filter` | 0 | 0 default, 1 hermite, 2 scalefx, 3 linear sharper, 4 cubic, 5 lanczos, 6 super-xbr | Art filter. How the creatures, the obstacles and the ground are enlarged |
 | Battles | `battle_pitch` | 47 | 15 to 75 | Camera angle. Middle mouse button turns the view, twice puts it back; the wheel zooms |
 | Battles | `battle_fov` | 66 | 15 to 70 | Field of view |
@@ -89,6 +90,13 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Battles | `battle_tall` | 1 | 0.6 to 1.6 | Height of things. Creatures, heroes, obstacles: 1 as the artists drew them, from every angle |
 | Battles | `battle_hexes` | 2 | 0 to 2 | Hexagons. How strongly the grid and reachable hexes shine |
 | Battles | `battle_grass` | 0.99 | 0 to 2 | Grass |
+| Battles | `field_3d` | 1 | 0 or 1 | 3D ground. The battlefield's ground gets a relief: depth when the camera moves, light and shadows on every bump. The map has its own values, under Ground and water |
+| Battles | `field_depth` | 6 | 0 to 60 | Depth (parallax). How far it goes down between the bumps, in the game's pixels. 0: only light and shadow |
+| Battles | `field_light` | 0.9 | 0 to 6 | Relief. How strongly the sun and the fires shape the bumps |
+| Battles | `field_shadow` | 0.8 | 0 to 4 | Shadows of the bumps |
+| Battles | `field_hollows` | 0.8 | 0 to 5 | Dark hollows. Darker between the bumps, brighter on top |
+| Battles | `field_bumps` | 1.2 | 0.25 to 8 | Size of the bumps. Small: sharp and gritty. Large: soft and broad |
+| Battles | `field_own` | 0.8 | 0 to 4 | Stones, ripples, cracks. What the artists had no pixels for, by the kind of ground. 0: only what they painted |
 | Towns | `town` | 1 | 0 or 1 | Towns in 3D. Off: the game's own picture. Towns that a mod paints stay as the mod shows them |
 | Towns | `town_size` | 1 | 0.4 to 1 | Town size. Less than 1: the whole town screen smaller, in the middle |
 | Towns | `town_ui` | 1 | 1 to 2.5 | Window and panel size. The building windows and the army panel in a town |
@@ -119,6 +127,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | DLSS 5 | `nr_scale` | 69 | 33 to 100 | Model resolution % |
 | Light and shadow | `sun` | 1.27 | 0 to 2 | Sunlight. 0: night, only fires, magic and lamps give light |
 | Light and shadow | `sky` | 0.79 | 0 to 3 | Sky light. What the sun doesn't reach: lower for darker shadows, higher for a bright night |
+| Light and shadow | `underground` | 0.08 | 0 to 3 | Underground darkness. The map's second level and battles in caves. 0: as bright as above ground, 1: a dim cave, more: darker still, and fires, magic and lava stand out |
 | Light and shadow | `sun_elevation` | 56 | 10 to 85 | Sun height |
 | Light and shadow | `sun_azimuth` | 177 | 0 to 360 | Sun direction. Clockwise from the top of the map |
 | Light and shadow | `shadows` | 2 | 0 off, 1 medium, 2 high | Sun shadows |
@@ -130,6 +139,14 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Light and shadow | `lights` | 1.39 | 0 to 3 | Fire and magic light |
 | Light and shadow | `relief` | 1.41 | 0 to 2 | Sprite relief |
 | Ground and water | `detail` | 1.71 | 0 to 2 | Ground detail |
+| Ground and water | `ground_3d` | 1 | 0 or 1 | 3D ground. The map's ground gets a relief: depth when the camera moves, light and shadows on every bump. Battlefields have their own values, under Battles |
+| Ground and water | `ground_depth` | 21 | 0 to 60 | Depth (parallax). How far it goes down between the bumps, in the game's pixels. 0: only light and shadow |
+| Ground and water | `ground_light` | 1.32 | 0 to 6 | Relief. How strongly the sun and the fires shape the bumps |
+| Ground and water | `ground_shadow` | 1.86 | 0 to 4 | Shadows of the bumps |
+| Ground and water | `ground_hollows` | 0.34 | 0 to 5 | Dark hollows. Darker between the bumps, brighter on top |
+| Ground and water | `ground_bumps` | 3.08 | 0.25 to 8 | Size of the bumps. Small: sharp and gritty. Large: soft and broad |
+| Ground and water | `ground_own` | 0.56 | 0 to 4 | Stones, ripples, cracks. What the artists had no pixels for, by the kind of ground. 0: only what they painted |
+| Ground and water | `ground_quality` | 2 | 0 low, 1 medium, 2 high, 3 ultra | Relief quality. On the map and in battles; lower is faster |
 | Ground and water | `wave_height` | 2.34 | 0 to 2.5 | Waves |
 | Ground and water | `water_scale` | 1 | 0.4 to 4 | Water scale. Larger: broader waves and a pattern that repeats less often |
 | Ground and water | `foam` | 2 | 0 to 2 | Foam |
