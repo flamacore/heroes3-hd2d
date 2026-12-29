@@ -34,6 +34,15 @@ GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std:
 	return 0;
 }
 
+bool gl_has(GLuint t) { GLint w = 0; glGetTextureLevelParameteriv(t, 0, GL_TEXTURE_WIDTH, &w); return w > 0; }
+GLuint gl_texture(GLenum kind, GLenum fmt, int w, int h, int n, int levels)
+{
+	GLuint t;
+	glCreateTextures(kind, 1, &t);
+	if (kind == GL_TEXTURE_2D_ARRAY) glTextureStorage3D(t, levels, fmt, w, h, n); else glTextureStorage2D(t, levels, fmt, w, h);
+	return t;
+}
+
 void logf(const char* fmt, ...)
 {
 	va_list ap;
