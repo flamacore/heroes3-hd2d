@@ -78,6 +78,8 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Camera | `pitch` | 67 | 28 to 75 | Angle. Degrees down |
 | Camera | `fov` | 57 | 10 to 60 | Field of view. Larger: stronger perspective |
 | Camera | `zoom` | 1.06 | 0.6 to 3 | Zoom. The mouse wheel over the map |
+| Camera | `hero_center` | 1 | 0 or 1 | Hero in the middle. The chosen hero stays in the middle of the screen while walking, also at the edges of the map |
+| Camera | `edge_room` | 0.6 | 0 to 1 | Room beyond the map. How far you can look past its edges. 0: hardly any, 1: until the edge is in the middle of the screen |
 | Camera | `tall` | 1.09 | 0.6 to 1.4 | Height of things. 1: as the artists drew them |
 | Battles | `battle` | 1 | 0 or 1 | Battles in 3D. Off: the game's own picture |
 | Battles | `battle_aim` | 0 | 0 hexes, 1 creatures | Mouse points at. Hexes: the one under the cursor, as in the original game. Creatures: their whole body, also where it hides the hexes behind it |

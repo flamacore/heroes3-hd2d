@@ -14,6 +14,8 @@ struct Config {
 	int truetype = 0;
 	float render_scale = 1;   // 3D resolution relative to the window
 	float pitch = 67, fov = 57, zoom = 1.06f; // the camera: degrees down, field of view, zoom
+	int hero_center = 1;      // the hero in the middle of the screen when chosen or walking, also near the map's edge
+	float edge_room = .6f;    // how far the view may go beyond the map: 0 hardly, 1 its edge to the middle of the screen
 	float tall = 1.09f;           // things: 1 as they are drawn
 	int smooth = 1;           // moving things and scrolling between two of the game's steps
 	int animation_interp = 0;

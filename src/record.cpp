@@ -838,7 +838,25 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 	w->day = *(uint16_t*)(MAINP + 0x1f63e);
 	const float ground = land_height(map.land[Z], w->cx, w->cy);
 	Camera cam = camera_for(w->cx, w->cy, ground, w->rw, w->rh);
-	camera_edges(cam, map.w, map.h), w->cx = cam.tx, w->cy = cam.ty;
+	{
+		const float vx = w->cx, vy = w->cy, room = std::clamp(cfg.edge_room, 0.f, 1.f);
+		static struct { uint32_t map = 0; int z = 0; float x, y, hx, hy; } home; // where the game last put a hero in the middle
+		static float was[2];
+		const bool jump = fabsf(vx - was[0]) > 96 || fabsf(vy - was[1]) > 96 || home.map != map.id || home.z != Z; // chosen, or its turn; else it walks
+		was[0] = vx, was[1] = vy;
+		if (const int id = *(int*)(PLAYER + 4); id != -1 && (jump || *(int*)(adv + 0x1fc) >= 5)) {
+			const short* h = (short*)(MAINP + *(uint32_t*)0x4317ee + id * 0x492);
+			const float hx = h[0] * 32.f - fx + 16, hy = h[1] * 32.f - fy + 16;
+			if (h[2] == Z && fabsf(vx - hx) < 48 && fabsf(vy - hy) < 48) home = { map.id, Z, vx, vy, hx, hy };
+		}
+		Camera at = cam;
+		camera_edges(cam, map.w, map.h, room);
+		if (cfg.hero_center && home.map == map.id && home.z == Z) {
+			at.tx = home.x, at.ty = home.y, camera_edges(at, map.w, map.h, room);
+			cam.tx = camera_held(vx, cam.tx, home.x, at.tx, home.hx), cam.ty = camera_held(vy, cam.ty, home.y, at.ty, home.hy);
+		}
+		w->cx = cam.tx, w->cy = cam.ty;
+	}
 	int x0, y0, x1, y1;
 	camera_window(cam, x0, y0, x1, y1);
 	x0 = std::max(x0, 0), y0 = std::max(y0, 0), x1 = std::min(x1, map.w), y1 = std::min(y1, map.h);

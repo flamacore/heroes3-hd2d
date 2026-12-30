@@ -206,7 +206,8 @@ bool camera_on_thing(const Camera& c, float x, float y, float z, float u, float 
 float thing_height();      // of a pixel of what stands, on the screen
 extern float g_zoom;        // eases toward cfg.zoom
 Camera camera_for(float cx, float cy, float ground, int rw, int rh);
-void camera_edges(Camera& c, int w, int h); // keeps the view from being half beyond a map of w x h tiles
+void camera_edges(Camera& c, int w, int h, float room); // keeps the view from being half beyond a map of w x h tiles; room: 0 hardly any clouds in view, 1 as far as the game goes
+float camera_held(float v, float ours, float home, float ours_home, float hero); // one axis of the view with the hero in its middle
 bool camera_check();
 void camera_window(const Camera& c, int& x0, int& y0, int& x1, int& y1); // tiles
 void camera_ray(const Camera& c, float u, float v, float e[3], float d[3]); // from the eye through a point of the view (0..1)

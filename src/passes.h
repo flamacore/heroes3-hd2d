@@ -177,7 +177,7 @@ vec3 skyAt(vec3 d)
 }
 uniform int u_border;
 // A stone surround in map coordinates, outside the playable rectangle.
-vec3 mapSurround(vec2 p, float d) {
+vec3 mapSurround(vec2 p, float d, float px) { // px: how much of the map a pixel covers here
 	vec2 uv = p / 192.;
 	float grain = textureLod(u_noise, uv*3., 0.).g;
 	float vein = textureLod(u_noise, uv, 0.).r + .08*grain;
@@ -204,7 +204,8 @@ vec3 mapSurround(vec2 p, float d) {
         if (u_border == 2) {
 			// Long grain, recessed moulding and a domed brass pin at each joint.
 			float w = p.y + 2.4*sin(.036*p.x+.012*p.y) + 1.3*vein;
-			float fibers = .52 + .23*sin(w*1.6) + .13*sin(w*3.4) + .12*grain;
+			vec2 fine = 1.-smoothstep(vec2(.7),vec2(1.8),px*vec2(1.6,3.4)); // (finer than a pixel they'd make rings)
+			float fibers = .52 + .23*sin(w*1.6)*fine.x + .13*sin(w*3.4)*fine.y + .12*grain;
 			vec3 wood = vec3(.19,.064,.021)*fibers;
 			float profile = .6+.35*cos(y*.74) + .25*sin(y*1.57);
 			vec3 rail = vec3(.44,.153,.042)*profile*(.64+.36*fibers);
@@ -405,9 +406,9 @@ void main()
 	if (u_border > 0 && u_sky0.w < .5 && rel.z < -1. && u_light.w < .5) {
 		vec2 plane = u_eye.xy + rel.xy * (u_eye.z / -rel.z);
 		vec2 outside = max(-plane, plane - 32.*u_pitch.zw);
-		float edge = max(outside.x, outside.y);
+		float edge = max(outside.x, outside.y), px = max(length(dFdx(plane)), length(dFdy(plane)));
 		if (edge >= 0.) {
-			rim = mapSurround(plane, edge*.78);
+			rim = mapSurround(plane, edge*.78, px);
 			over = !nothing && dz.g > 1.5 && dz.g < 3.5 ? 1. - cloud(vec2(wp.x, wp.y - max(wp.z, 0.) / u_cloud.w)) : 0.;
 			if (over <= 0.) { o = vec4(rim, 0.); return; }
 		}

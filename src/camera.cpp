@@ -51,8 +51,9 @@ static float edge(float v, float g1, float c0, float c1, float mid)
 	if (2 * (e0 + e1) >= g1) return c0 + (c1 - c0) * std::clamp(v / g1, 0.f, 1.f);
 	return v < 2 * e0 ? std::max(e0 + v / 2, e0) : v > g1 - 2 * e1 ? std::min(g1 - e1 - (g1 - v) / 2, g1 - e1) : v;
 }
-void camera_edges(Camera& c, int w, int h)
+void camera_edges(Camera& c, int w, int h, float room)
 {
+	const float vx = c.tx, vy = c.ty;
 	const float t = tanf(c.fov / 2), k = cosf(c.pitch), eye = c.dist * sinf(c.pitch), back = c.dist * k, x = c.dist * t * c.aspect, W = w * 32.f, H = h * 32.f;
 	const float s = back - eye / tanf(std::min(c.pitch + c.fov / 2, 3.f)); // the ground in view south of the middle
 	// The northern edge may come down to 0.7 of the way from the middle of the screen to its top, or lower at a low angle (the
@@ -64,6 +65,15 @@ void camera_edges(Camera& c, int w, int h)
 	const float m = c.dist - H * k;
 	c.tx = edge(c.tx, W, side, W - side, W / 2);
 	c.ty = edge(c.ty, H, n, H + 110 - s, (sqrtf(m * m + 2 * k * H * c.dist) - m) / (2 * k)); // (its two edges as far from the middle on the screen)
+	c.tx += (vx - c.tx) * room, c.ty += (vy - c.ty) * room;
+}
+// The hero is in the middle of the screen, also where the view stops short of it. v: the middle of the game's view, ours: what
+// camera_edges makes of it; home, ours_home: both when the game last had the hero in its middle. From there on the way goes
+// back to camera_edges', over three times the distance between them: never a jump, and never against the game's.
+float camera_held(float v, float ours, float home, float ours_home, float hero)
+{
+	const float o = hero - ours_home;
+	return ours + o * std::max(0.f, 1 - fabsf(v - home) / std::max(3 * fabsf(o), 1.f));
 }
 
 bool camera_check() // the view follows the game's without a jump or a stop, and ends where it should
@@ -83,9 +93,22 @@ bool camera_check() // the view follows the game's without a jump or a stop, and
 		for (int p = 250; p <= 800; p++) {
 			Camera c = {};
 			c.pitch = p / 572.9578f, c.fov = fov / 57.29578f, c.aspect = 1.7f, c.dist = 500 / tanf(c.fov / 2) / zoom, c.tx = c.ty = size * 32 * at;
-			camera_edges(c, size, size);
+			camera_edges(c, size, size, 0);
 			if (p > 250 && (fabsf(c.tx - x) > 32 || fabsf(c.ty - y) > 32)) return false;
 			x = c.tx, y = c.ty;
+		}
+	}
+	for (int size : { 36, 72, 252 }) for (float zoom : { .6f, 1.f, 3.f }) for (float room : { .4f, .6f, 1.f }) for (float at : { 0.f, .1f, .5f, 1.f }) { // the hero in the middle, and the way from there
+		const float W = size * 32.f, home = W * at;
+		auto ours = [&](float v) { Camera c = {}; c.pitch = .85f, c.fov = .7f, c.aspect = 1.7f, c.dist = 500 / tanf(.35f) / zoom, c.tx = c.ty = v, camera_edges(c, size, size, room); return c; };
+		const Camera h = ours(home);
+		if (fabsf(camera_held(home, h.tx, home, h.tx, home) - home) > .1f) return false;
+		float x = -1e9f, y = -1e9f;
+		for (float v = 0; v <= W; v += 4) {
+			const Camera c = ours(v);
+			const float x1 = camera_held(v, c.tx, home, h.tx, home), y1 = camera_held(v, c.ty, home, h.ty, home);
+			if (x1 < x - .01f || y1 < y - .01f || (v > 0 && (x1 > x + 7 || y1 > y + 7))) return false;
+			x = x1, y = y1;
 		}
 	}
 	return true;

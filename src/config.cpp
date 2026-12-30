@@ -35,6 +35,8 @@ const Opt OPTS[] = {
 	F(pitch, "Angle", "Degrees down", 28, 75),
 	F(fov, "Field of view", "Larger: stronger perspective", 10, 60),
 	F(zoom, "Zoom", "The mouse wheel over the map", .6f, 3),
+	I(hero_center, "Hero in the middle", "The chosen hero stays in the middle of the screen while walking, also at the edges of the map", 0, 1, nullptr),
+	F(edge_room, "Room beyond the map", "How far you can look past its edges. 0: hardly any, 1: until the edge is in the middle of the screen", 0, 1),
 	F(tall, "Height of things", "1: as the artists drew them", .6f, 1.4f),
 	H("Battles"),
 	I(battle, "Battles in 3D", "Off: the game's own picture", 0, 1, nullptr),
