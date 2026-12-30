@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #define CM at<char*>(0x699420)
+static const char* castle(const char* cm) { return *(int*)(cm + 0x132f4) > 0 ? *(char**)(cm + 0x53c8) : nullptr; } // the town whose walls stand here; one without a fort is fought for on open ground
 #define WM at<char*>(0x6992d0)
 #define SCREEN at<char*>(at<uint32_t>(0x6992d0) + 0x40)
 
@@ -354,7 +355,7 @@ static void panel(int x, int y, int w, int h, const void* buf, int W, int H, int
 static void __fastcall h_pcx8(char* p, int, int sx, int sy, int w, int h, void* buf, int x, int y, int W, int H, int pitch, int key)
 {
 	if (to_field(buf, x, y, w, h) && ours() && s_on) { // pieces of a town: ours stands there (nature.cpp)
-		if (*(char**)(CM + 0x53c8)) return;
+		if (castle(CM)) return;
 		const Pic* q = picture(0, 0, w, h, K_THING, h, [&](uint32_t* o, int ow, int oh) { o_pcx8(p, sx, sy, w, h, o, 0, 0, ow, oh, ow * 4, key); });
 		if (q) add(q, x - s_x0, y - s_y0, w, false, q->y + q->i.h - 3 - 12, -1e9f, 0, 0, 2, 0, false);
 		return;
@@ -548,7 +549,7 @@ static void check_arena()
 	static uint32_t id = 0x80000000;
 	m->id = ++id, m->w = 112, m->h = 80, m->ox = OX, m->oy = OY;
 	m->cell.resize((size_t)m->w * m->h * 4);
-	m->ground = *(int*)(cm + 0x5394), m->special = *(int*)(cm + 0x53c0), m->siege = *(char**)(cm + 0x53c8) ? 1 + (*(char**)(cm + 0x53c8))[4] : 0, m->deck = m->ground == T_WATER;
+	m->ground = *(int*)(cm + 0x5394), m->special = *(int*)(cm + 0x53c0), m->siege = castle(cm) ? 1 + castle(cm)[4] : 0, m->deck = m->ground == T_WATER;
 	if (m->deck) { // (two ships have water between them)
 		int blue = 0;
 		for (int y = 100; y < 160; y += 5) { const uint32_t c = px(395, y); blue += (int)(c & 255) > (int)(c >> 16 & 255) + 20; }
@@ -682,7 +683,7 @@ static void publish()
 	b->labels = s_labels;
 	for (Label& l : b->labels) l.x += m.ox, l.y += m.oy;
 	static const uint32_t FLAG[9] = { 0xd02020, 0x2050d8, 0xb89060, 0x20a030, 0xe88020, 0x9030b0, 0x20a0a8, 0xe080a0, 0x909090 };
-	if (const char* t = *(char**)(cm + 0x53c8)) {
+	if (const char* t = castle(cm)) {
 		b->siege.town = t[4], b->siege.gate = *(int*)(cm + 0x53a4), b->siege.flag = FLAG[std::min<uint8_t>(t[1], 8)];
 		for (int i = 0; i < 18; i++) b->siege.part[i] = (uint8_t)std::clamp(*(int*)(cm + 0x13fa8 + i * 4), 0, 2);
 	}
