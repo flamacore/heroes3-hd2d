@@ -31,7 +31,7 @@ static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_hexes
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
-static struct { GLuint fbo, tex[2], tags; int w, h, x, y, filter; uint32_t key; GLuint high_fbo, high; int up, want; float bumps, own; bool raised; } s_comp; // the game's tiles in sight put together; the filter's texels (art.cpp)
+static struct { GLuint fbo, tex[2], tags; int w, h, x, y, filter; uint32_t key; GLuint high_fbo, high; int up, want; float bumps, own; bool raised; float stone; } s_comp; // the game's tiles in sight put together; the filter's texels (art.cpp)
 static GLuint t_tags;                              // ... and the atlas'
 static std::unordered_map<uint32_t, int> s_tagged; // by atlas place: the filter that has seen the picture
 static int s_hist, s_focus, s_fno;
@@ -508,8 +508,8 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 {
 	const uint32_t key = (uint32_t)(f.wx + 64) | (uint32_t)(f.wy + 64) << 9 | (uint32_t)f.z << 18 | 1u << 31;
 	const int w = f.wn * 32, h = f.wm * 32;
-	if (w <= 0 || h <= 0 || (key == s_comp.key && filter == s_comp.filter && w <= s_comp.w && h <= s_comp.h)) return;
-	s_comp.key = key, s_comp.filter = filter, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32, s_comp.raised = false;
+	if (w <= 0 || h <= 0 || (key == s_comp.key && filter == s_comp.filter && s_comp.stone == cfg.cave_rock && w <= s_comp.w && h <= s_comp.h)) return;
+	s_comp.key = key, s_comp.filter = filter, s_comp.stone = cfg.cave_rock, s_comp.x = f.wx * 32, s_comp.y = f.wy * 32, s_comp.raised = false;
 	if (w > s_comp.w || h > s_comp.h) {
 		s_comp.w = std::max(w, s_comp.w), s_comp.h = std::max(h, s_comp.h);
 		glDeleteTextures(2, s_comp.tex), glDeleteTextures(1, &s_comp.tags), s_comp.tags = 0;
@@ -531,7 +531,7 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 		glBindTextureUnit(0, t_paint);
 	} else {
 	glUseProgram(p_compose);
-	glUniform4i(L(p_compose, "u_org"), s_comp.x, s_comp.y, s_mapw, s_maph), glUniform1i(L(p_compose, "u_level"), f.z);
+	glUniform4i(L(p_compose, "u_org"), s_comp.x, s_comp.y, s_mapw, s_maph), glUniform1i(L(p_compose, "u_level"), f.z), glUniform1f(L(p_compose, "u_stone"), cfg.cave_rock);
 	glBindTextureUnit(0, t_cell), glBindTextureUnit(1, t_tiles);
 	}
 	fs_pass();

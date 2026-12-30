@@ -293,8 +293,30 @@ static bool over_map(HWND h, LPARAM l, bool screen)
 	p = to_game(p);
 	return g_map_shown && scene_latest() && picture_is_map((float)p.x / g_game_w, (float)p.y / g_game_h);
 }
+// over our settings the mouse is an arrow; the game's own choice (a horse, a sword, the map's scroll arrows) is kept until they close
+typedef void(__thiscall* point_t)(char*, int, int);
+static point_t o_point;
+static int s_frame, s_pointers; // what the game wants to show
+static void __fastcall h_point(char* mouse, int, int frame, int pointers) // (-1: as it is)
+{
+	if (!g_menu) { o_point(mouse, frame, pointers); return; }
+	if (pointers != -1) s_pointers = pointers;
+	if (frame >= 0) s_frame = frame;
+	o_point(mouse, 0, 0);
+}
+static void menu_pointer() // on the game's thread: its window's closing button is pressed on another
+{
+	static bool arrow;
+	char* const mouse = at<char*>(0x6992b0);
+	if (arrow == g_menu || !o_point || !mouse) return;
+	arrow = g_menu;
+	if (arrow) s_pointers = *(int*)(mouse + 0x4c), s_frame = *(int*)(mouse + 0x50), o_point(mouse, 0, 0);
+	else o_point(mouse, s_frame, s_pointers);
+}
+
 static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+	menu_pointer();
 	if (m == WM_APP + 432 || m == WM_RBUTTONDOWN || m == WM_RBUTTONUP || m == WM_KILLFOCUS) {
 		extern void town_tooltip_message(UINT);
 		town_tooltip_message(m);
@@ -408,6 +430,7 @@ void input_init(bool known) // (the game's thread, with its window and the other
 	}
 	pointer_size();
 	if (!known) return;
+	if (!hook_over(0x50cea0, h_point, o_point)) logf("the mouse pointer is not the one I know");
 	if (!hook_over(0x40e2c0, h_mouse, o_mouse) || !hook_over(0x40de10, h_mouse2, o_mouse2)) logf("the mouse functions are not the ones I know");
 	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !hook_over(0x40a530, h_info, o_info)) logf("a right click's windows stay where the game puts them");
 }

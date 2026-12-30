@@ -41,6 +41,7 @@ def one(name):
         for _ in range(4):
             p('key 0x1b')
             if until(lambda: not p('dialog').startswith('open'), 1): break
+        p('poke %x 0' % (int(p('u32 0x699420').split()[0], 16) + 0x539c)) # (1 by itself. With some of WoG's mods it's 0: battles were all pink)
         p('battle 10 10 0 0 20 2 20 12 3 5 / 14 20 16 15 26 2')
         if not until(lambda: '112x80 tiles' in p('stats') or (name == 'era' and p('key 0x0d') and time.sleep(.4)), 14): bad.append('no battle, dialog %s (work/smoke_%s_stuck.png)' % (p('dialog'), name)), h3.shot(p, 'smoke_%s_stuck' % name) # (its scripts have notices)
         time.sleep(1.5)

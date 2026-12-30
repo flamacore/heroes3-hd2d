@@ -48,8 +48,38 @@ layout(binding = 0) uniform usampler2D u_cell;     // per tile: land, river, roa
 layout(binding = 1) uniform sampler2DArray u_tiles; // a: what kind of pixel
 uniform ivec4 u_org;  // origin (px), the map's size (tiles)
 uniform int u_level;
+uniform float u_stone; // how bright a cave's solid rock is: the game leaves it black
 layout(location = 0) out vec4 o_col;  // times a; a: 1 - water
 layout(location = 1) out vec4 o_kind; // lava, mud, ice, a river or road
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p)
+{
+	vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) { return 0.55 * vnoise(p) + 0.3 * vnoise(p * 2.03 + 17.1) + 0.15 * vnoise(p * 4.1 + 5.3); }
+float facet(vec2 p) // a broken surface: how high the tilted piece lies that p is on
+{
+	vec2 i = floor(p), f = p - i;
+	float best = 9.0, h = 0.0;
+	for (int k = 0; k < 9; k++) {
+		vec2 g = vec2(k % 3 - 1, k / 3 - 1), c = i + g, d = g + vec2(hash(c), hash(c + 37.7)) - f;
+		if (dot(d, d) >= best) continue;
+		float n = hash(c + 71.3), t = 6.2832 * fract(n * 5.7);
+		best = dot(d, d), h = 0.6 * n + 0.9 * dot(d, vec2(cos(t), sin(t)));
+	}
+	return h;
+}
+float rock(vec2 p, float grit)
+{
+	vec2 w = p + 16.0 * (vec2(fbm(p / 9.0), fbm(p / 9.0 + 31.0)) - 0.5);
+	return 0.9 * facet(w / vec2(44.0, 31.0)) + 0.5 * facet(w / vec2(19.0, 14.0) + 3.1) + 0.25 * facet(w / vec2(8.5, 6.5) + 7.7) + 0.35 * grit * fbm(p / 2.6);
+}
+vec3 stone(vec2 p, float foot) // the top of it, lit from the upper left like all that's painted; foot: it goes down to a cave's wall there
+{
+	float h = rock(p, 1.0 - foot), s = rock(p - 1.5, 1.0 - foot) - h, l = 0.45 + 1.1 * s / (1.0 + 1.4 * abs(s)) + 0.16 * (h - 0.4) + 0.3 * (fbm(p / 110.0) - 0.5);
+	return min(mix(vec3(0.40, 0.34, 0.29), vec3(0.60, 0.47, 0.35), fbm(p / 37.0 + 5.0)) * max(l, 0.05) * (1.0 - 0.72 * foot) * u_stone, 1.0);
+}
 vec4 tile(uint c, ivec2 q)
 {
 	if ((c & 0x3fffu) == 0u) return vec4(0.0);
@@ -57,11 +87,23 @@ vec4 tile(uint c, ivec2 q)
 	if ((c & 0x8000u) != 0u) q.y = 31 - q.y;
 	return texelFetch(u_tiles, ivec3(q, int(c & 0x3fffu) - 1), 0);
 }
+bool solid(ivec2 p) // (nothing is painted there)
+{
+	if (p != clamp(p, ivec2(0), u_org.zw * 32 - 1)) return false;
+	uvec4 c = texelFetch(u_cell, (p >> 5) + ivec2(0, u_level * u_org.w), 0);
+	vec4 t = tile(c.r, p & 31);
+	return c.a == 9u && t.r + t.g + t.b < 0.002;
+}
 void main()
 {
 	ivec2 p = clamp(ivec2(gl_FragCoord.xy) + u_org.xy, ivec2(0), u_org.zw * 32 - 1);
 	uvec4 c = texelFetch(u_cell, (p >> 5) + ivec2(0, u_level * u_org.w), 0);
 	vec4 t = tile(c.r, p & 31), r = tile(c.g, p & 31);
+	if (u_stone > 0.0 && solid(p)) {
+		float foot = 0.0;
+		for (int i = 0; i < 24; i++) { float w = 6.0 * float(i / 8 + 1), a = 0.7854 * float(i) + 0.26 * float(i / 8); if (!solid(p + ivec2(round(w * vec2(cos(a), sin(a)))))) foot += 1.0 / 12.0; }
+		t.rgb = stone(vec2(p) + 0.5, smoothstep(0.0, 1.0, foot));
+	}
 	if (r.a > 0.0) t = r;
 	float on = r.a;
 	ivec2 q = p - ivec2(0, 16); // (roads run half a tile lower)

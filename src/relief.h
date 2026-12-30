@@ -61,7 +61,7 @@ float own(int kind, vec2 p) // finer than the art: -1 .. 1
 	if (kind == 3) return 1.5 * (fbm(p / 24.0) - 0.5) + 0.35 * (vnoise(p / 2.3) - 0.5); // snow: drifts
 	if (kind == 4) return 0.9 * (vnoise(vec2(p.x * 0.7, p.y * 0.3)) - 0.5) + 1.2 * (fbm(p / 11.0) - 0.5); // swamp
 	if (kind == 5) return 1.1 * stones(p, 15.0, 0.5) + 0.8 * stones(p + 53.0, 7.0, 0.5) + 0.5 * (fbm(p / 6.0) - 0.5); // rough
-	if (kind == 6) { vec3 c = cells(p / 14.0 + 0.4 * vnoise(p / 9.0)); return 0.9 * (c.z - 0.5) * smoothstep(0.0, 0.25, c.y) - 0.5 * (1.0 - smoothstep(0.0, 0.16, c.y)) + 0.6 * (fbm(p / 5.0) - 0.5); } // caves: broken rock
+	if (kind == 6 || kind == 9) { vec3 c = cells(p / 14.0 + 0.4 * vnoise(p / 9.0)); return 0.9 * (c.z - 0.5) * smoothstep(0.0, 0.25, c.y) - 0.5 * (1.0 - smoothstep(0.0, 0.16, c.y)) + 0.6 * (fbm(p / 5.0) - 0.5); } // caves: broken rock
 	if (kind == 7) return 1.3 * (crust(p, 17.0, 0.2) - 0.75) + 0.5 * (fbm(p / 5.0) - 0.5); // lava
 	if (kind == 10) return 0.9 * (vnoise(vec2(p.x * 0.85, p.y * 0.36)) - 0.5) + 0.9 * stones(p, 19.0, 0.22) + 0.7 * (vnoise(p / 7.0) - 0.5); // highlands
 	if (kind == 11) return 1.3 * (crust(p, 21.0, 0.14) - 0.8) + 0.4 * (fbm(p / 6.0) - 0.5); // wasteland
@@ -69,7 +69,7 @@ float own(int kind, vec2 p) // finer than the art: -1 .. 1
 }
 // how much of the art's fine, middling and broad light and dark is height, how much of its own structure it gets
 const vec4 KIND[12] = vec4[](vec4(1.0, 1.2, 0.5, 0.34), vec4(0.6, 1.2, 0.8, 0.30), vec4(1.1, 1.1, 0.4, 0.30), vec4(0.5, 1.0, 0.9, 0.34), vec4(1.0, 1.2, 0.5, 0.26), vec4(1.0, 1.4, 0.5, 0.36),
-	vec4(1.0, 1.4, 0.5, 0.30), vec4(1.0, 1.3, 0.5, 0.32), vec4(0.0), vec4(0.0), vec4(0.8, 0.75, 0.45, 0.24), vec4(0.9, 1.2, 0.5, 0.34));
+	vec4(1.0, 1.4, 0.5, 0.30), vec4(1.0, 1.3, 0.5, 0.32), vec4(0.0), vec4(1.0, 1.4, 0.5, 0.18), vec4(0.8, 0.75, 0.45, 0.24), vec4(0.9, 1.2, 0.5, 0.34));
 float road(ivec2 p) // (as COMPOSE_FS puts them there)
 {
 	ivec2 q = p - ivec2(0, 16);

@@ -48,6 +48,7 @@ void* hook_over(uint32_t addr, void* to, void** was)
 		patch(addr, j, 5);
 		return t;
 	}
+	if (!memcmp(p, "\x53\x56\x8b\xf1\x33\xdb", 6)) return hook(addr, to, 6, was); // (push ebx, push esi, mov esi, ecx, xor ebx, ebx)
 	if (p[0] != 0x55 || p[1] != 0x8b || p[2] != 0xec) return nullptr;
 	if (p[3] == 0x83 && p[4] == 0xec) return hook(addr, to, 6, was);
 	if (p[3] == 0x81 && p[4] == 0xec) return hook(addr, to, 9, was);

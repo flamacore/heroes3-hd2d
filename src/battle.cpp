@@ -20,6 +20,7 @@ static bool s_ok;              // all hooks are in place
 static int s_x0, s_y0;         // the field on the game's screen
 static bool s_on;              // inside the game's drawing of the whole field
 static bool s_dirty;
+static bool s_gone;           // the battle is over: the game has freed the field's pictures, but its window is still open and the pointers stay
 static std::vector<Spr> s_rec, s_after, s_rays; // of the last whole drawing; drawn over it since (missiles, spells); pixels from who knows where
 static std::vector<Label> s_labels;
 static std::shared_ptr<MapData> s_arena;
@@ -410,11 +411,14 @@ static void __fastcall h_spell(char* cm, int, int what, int hex, int ms, int mor
 	s_spell = -1;
 }
 
+static int(__thiscall* o_over)(char*);
+static int __fastcall h_over(char* cm) { s_gone = true; return o_over(cm); }
 typedef void(__thiscall* redraw_t)(char*, int, int, int, int, int, int);
 static redraw_t o_redraw;
 static void origin() { const char* d = dialog(); s_x0 = *(int*)(d + 0x18), s_y0 = *(int*)(d + 0x1c); }
 static void __fastcall h_redraw(char* cm, int, int show, int measure, int changed, int ms, int ground, int wait)
 {
+	s_gone = false;
 	if (!battle_on()) { o_redraw(cm, show, measure, changed, ms, ground, wait); return; }
 	origin();
 	int* clip = &at<int>(0x694f68);
@@ -535,7 +539,7 @@ static void check_arena()
 {
 	const char* cm = CM;
 	const char *all = *(char**)(cm + 0x53b0), *in = *(char**)(cm + 0x53ac); // the game's own picture of the field, and the part under the hexes without them
-	if (!all || !in || !at<int>(0x698a68)) return; // (at the battle's end the game frees them, its window is still open, and the pointers stay)
+	if (!all || !in || s_gone) return;
 	const int W = *(int*)(all + 0x24), H = *(int*)(all + 0x28), P = *(int*)(all + 0x2c), w = *(int*)(in + 0x24), h = *(int*)(in + 0x28), p = *(int*)(in + 0x2c);
 	const char *a = *(char**)(all + 0x30), *b = *(char**)(in + 0x30);
 	if (W < PAINT_W || H < PAINT_H || P < W * 4 || p < w * 4 || !a || !b) { LOGONCE("the battle's picture isn't as I know it"); return; }
@@ -858,6 +862,6 @@ void battle_init()
 	over(0x44f940, h_pcx8, o_pcx8), over(0x44df80, h_pcx16, o_pcx16);
 	over(0x495460, h_label, o_label), over(0x43de60, h_stack, o_stack);
 	over(0x43efe0, h_shoot, o_shoot), over(0x496590, h_spell, o_spell), over(0x493fc0, h_redraw, o_redraw);
-	over(0x5ff5e0, h_window, o_window);
+	over(0x5ff5e0, h_window, o_window), over(0x462e40, h_over, o_over);
 	s_ok = ok;
 }

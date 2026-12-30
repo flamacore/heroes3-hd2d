@@ -205,6 +205,10 @@ static std::string command(char* line)
 		sprintf(out, "tile %d,%d", ((int16_t)(*(uint16_t*)(v + 0xe4) << 6) >> 6) + *(int*)(v + 0xec), ((int16_t)(*(uint16_t*)(v + 0xe6) << 6) >> 6) + *(int*)(v + 0xf0));
 		return out;
 	}
+	if (o == "flood") { // flood N: another thread logs N lines, as the renderer's does, while the game goes on
+		CloseHandle(CreateThread(nullptr, 0, [](void* n) -> DWORD { for (int i = 0; i < (int)n; i++) logf("flood %d", i); logf("flood done"); return 0; }, (void*)(intptr_t)atoi(a), 0, nullptr));
+		return "ok";
+	}
 	if (o == "mem") { // the game's address space, MB: free, the largest piece
 		MEMORYSTATUSEX g = { sizeof g };
 		MEMORY_BASIC_INFORMATION b;
@@ -269,7 +273,7 @@ static std::string command(char* line)
 	}
 	if (o == "mods") {
 		std::string s;
-		for (const char* m : { "HotA.dll", "_HD3_.dll", "HD_HOTA.dll", "HW_HOTA.dll", "HD_SOD.dll", "HW_SOD.dll", "HD_WOG.dll", "HD_VGL2.dll", "patcher_x86.dll", "h3alloc.dll", "HD_MCR.dll", "HD_ES.dll" }) sprintf(out, "%s %p ", m, GetModuleHandleA(m)), s += out;
+		for (const char* m : { "HotA.dll", "_HD3_.dll", "HD_HOTA.dll", "HW_HOTA.dll", "HD_SOD.dll", "HW_SOD.dll", "HD_WOG.dll", "HD_VGL2.dll", "patcher_x86.dll", "h3alloc.dll", "HD_MCR.dll", "HD_ES.dll", "era.dll", "vfs.dll" }) sprintf(out, "%s %p ", m, GetModuleHandleA(m)), s += out;
 		return s;
 	}
 	if (o == "u32") {

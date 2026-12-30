@@ -109,6 +109,7 @@ const Opt OPTS[] = {
 	F(ground_light, "Relief", "How strongly the sun and the fires shape the bumps", 0, 6),
 	F(ground_shadow, "Shadows of the bumps", nullptr, 0, 4),
 	F(ground_hollows, "Dark hollows", "Darker between the bumps, brighter on top", 0, 5),
+	F(cave_rock, "Cave rock", "How bright the solid rock between the caves is. 0: black, as in the original game", 0, 3),
 	F(ground_bumps, "Size of the bumps", "Small: sharp and gritty. Large: soft and broad", .25f, 8),
 	F(ground_own, "Stones, ripples, cracks", "What the artists had no pixels for, by the kind of ground. 0: only what they painted", 0, 4),
 	I(ground_quality, "Relief quality", "On the map and in battles; lower is faster", 0, 3, "Low\0Medium\0High\0Ultra\0"),
