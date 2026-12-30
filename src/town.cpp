@@ -978,7 +978,7 @@ void main()
 #ifdef SHADOW
 	v_cut = 0.0;
 #endif
-	if (abs(u_how.x) < 0.5 && textureLod(u_flow, t, 0.0).b > 0.5) { // an edge: a tree before the hill behind it
+	if (abs(u_how.x) < 0.5 && textureLod(u_falls, t, 0.0).b > 0.5) { // an edge: a tree before the hill behind it
 		vec2 s = u_from.zw * 2.5;
 		vec4 n = vec4(textureLod(u_deep, t + vec2(s.x, 0.0), 0.0).r, textureLod(u_deep, t - vec2(s.x, 0.0), 0.0).r, textureLod(u_deep, t + vec2(0.0, s.y), 0.0).r, textureLod(u_deep, t - vec2(0.0, s.y), 0.0).r);
 		vec4 m = vec4(textureLod(u_deep, t + s, 0.0).r, textureLod(u_deep, t - s, 0.0).r, textureLod(u_deep, t + vec2(s.x, -s.y), 0.0).r, textureLod(u_deep, t + vec2(-s.x, s.y), 0.0).r);
@@ -1178,7 +1178,7 @@ void main()
 		} else if (abs(k.r - v_cut) > 0.0025) discard; // stretched between the two
 	}
 	if (a < 0.02) discard;
-	vec2 fl = textureLod(u_flow, t * u_from.zw, 0.0).rg * 2.55 - 1.28; // (128: still)
+	vec2 fl = textureLod(u_falls, t * u_from.zw, 0.0).rg * 2.55 - 1.28; // (128: still)
 	fl *= step(0.03, dot(fl, fl));
 	vec2 dx = dFdx(v_w.xy), dy = dFdy(v_w.xy);
 	vec3 n = bump(t, 1.0), c, e = vec3(0.0);
@@ -1251,7 +1251,7 @@ static GLuint texture2d(GLenum f, int w, int h, int layers = 0)
 static void programs()
 {
 	const std::string scene = TOWN_SCENE, dark = std::string("#version 460 core\n#define SHADOW\n") + (TOWN_SCENE + 18);
-	const std::string both = std::string("layout(binding = 4) uniform sampler2D u_deep;\nlayout(binding = 5) uniform sampler2D u_flow; // (.b: an edge is near)\n") + TOWN_LIB;
+	const std::string both = std::string("layout(binding = 4) uniform sampler2D u_deep;\nlayout(binding = 5) uniform sampler2D u_falls; // (.b: an edge is near)\n") + TOWN_LIB;
 	const std::string filter = s_filter ? "#define FILTER " + std::to_string(s_filter) + "\n" + (art_tagged(s_filter) ? ART_FILTER : "") : ""; // (in the shader and unused, it would cost a sixth of the frames)
 	const std::string ground = both + "uniform vec4 u_lev;\nlayout(binding = 1) uniform sampler2D u_art;\n#define ART(p) texelFetch(u_art, clamp(p, ivec2(0), textureSize(u_art, 0) - 1), 0)\nlayout(binding = 12) uniform sampler2D u_tags;\n#define TAG(p) texelFetch(u_tags, clamp(p, ivec2(0), textureSize(u_tags, 0) - 1), 0)\n" + filter + TOWN_ENLARGE + FFT_WAVES_GLSL;
 	const std::string part = both + "#define PART\nuniform vec4 u_lev;\nlayout(binding = 8) uniform sampler2DArray u_parts;\nfloat g_layer = 0.0;\n#define ART(p) texelFetch(u_parts, ivec3(p, int(g_layer + 0.5)), 0)\nlayout(binding = 13) uniform sampler2DArray u_ptags;\n#define TAG(p) texelFetch(u_ptags, ivec3(p, int(g_layer + 0.5)), 0)\n" + filter + TOWN_ENLARGE;
@@ -1261,6 +1261,7 @@ static void programs()
 	p_part_s = gl_program("town's buildings' shadow", { { GL_VERTEX_SHADER, dark + both + TOWN_VS }, { GL_FRAGMENT_SHADER, dark + part + TOWN_FS } });
 }
 static void drop_programs() { for (GLuint* p : { &p_ground, &p_part, &p_ground_s, &p_part_s }) glDeleteProgram(*p), *p = 0; }
+void town_shaders(int filter) { s_filter = filter, drop_programs(), programs(), life_program(); }
 GLuint town_program(int what) {
 	if (what == TOWN_AIR) return life_program();
 	 if (!p_ground) programs(); return what == TOWN_PARTS || what == TOWN_MIRROR ? p_part : what == TOWN_GROUND_SHADOW ? p_ground_s : what == TOWN_PARTS_SHADOW ? p_part_s : p_ground; }

@@ -85,7 +85,8 @@ static void battle()
 	if (s_ground[1] == -2) { // two ships: both come aboard
 		for (char* q : { h, h2 }) *(uint32_t*)(q + 0x105) |= 0x40000;
 	}
-	const int r = ((int(__thiscall*)(void*, uint32_t, void*, void*, int, void*, void*, void*, int, int, int))0x4ad160)(at<void*>(0x6992b8), x | y << 16 | z << 26, h, h + 0x91, t ? t[1] : -1, t, h2, h2 ? h2 + 0x91 : (void*)army[1], -1, 1, 0);
+	const int r = ((int(__thiscall*)(void*, uint32_t, void*, void*, int, void*, void*, void*, int, int, int))(GetModuleHandleA("era.dll") ? 0x75add9 : 0x4ad160))( // (WoG's own notes whose heroes they are, for their commanders)
+		at<void*>(0x6992b8), x | y << 16 | z << 26, h, h + 0x91, t ? t[1] : -1, t, h2, h2 ? h2 + 0x91 : (void*)army[1], -1, 1, 0);
 	logf("the battle is over: %d", r);
 }
 static int(__thiscall* o_adv)(void*, void*);

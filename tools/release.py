@@ -39,6 +39,7 @@ def fill_era():
 
 def check():
     for f in MOD: assert VERSION.encode('utf-16le') in rd(path(f)) or f != 'build/ddraw.dll', f + ' is an older build'
+    print(run(sys.executable, path('tools/smoke.py'))) # (the games themselves: map, town, battle)
     run('cmd', '/c', path('package.bat'))
     t = run(sys.executable, path('tools/setup_test.py'))
     if 'BAD' in t or 'setup -> ok' not in t: sys.exit(t)

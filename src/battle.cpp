@@ -518,7 +518,10 @@ static void make_plants(MapData& m)
 	auto lamp = [&](float x, float y, float z, int kind) { m.plants.push_back({ m.ox + x, m.oy + y, z, kind == M_LAMP ? 0 : rnd() * 6.28f, .13f, .12f, .12f, 1, kind }); };
 	if (m.deck == 1) for (auto& t : SHIP1) lamp(t[0], t[1], t[2], M_LAMP);
 	else if (m.deck) for (auto& t : SHIP2) lamp(t[0], t[1], t[2], M_LAMP);
-	else for (auto& t : m.siege ? TOWN : LAND) lamp(t[0], t[1], land_height(m.land[0], m.ox + t[0], m.oy + t[1]) - 1, M_TORCH);
+	else for (auto& t : m.siege ? TOWN : LAND) {
+		const float y = m.back.empty() ? t[1] : std::max(t[1], 62.f); // (out of a mod's painted wall, at 24: seen from the side, that covers what stands close to it)
+		lamp(t[0], y, land_height(m.land[0], m.ox + t[0], m.oy + y) - 1, M_TORCH);
+	}
 	logf("battlefield: ground %d, special %d, siege %d, deck %d, %u things around", m.ground, m.special, m.siege, m.deck, (unsigned)m.plants.size());
 }
 static float island(float x, float y) { const float a = (x - 760) / 330, b = (y + 1010) / 95, c = (x + 420) / 190, d = (y + 1060) / 70; return expf(-a * a - b * b) + .7f * expf(-c * c - d * d); } // on the horizon
@@ -557,7 +560,7 @@ static void check_arena()
 	}
 	m->paint.resize(PAINT_W * PAINT_H);
 	const char* name = *(char**)(cm + 0x13464); // (the game's own are all CmBk.., HotA's and the towns' stay as they are)
-	if (cfg.mod_fields && !m->siege && !m->deck && name && readable(name, name + 5) && _strnicmp(name, "CmBk", 4) && !GetModuleHandleA("HotA.dll")) {
+	if (cfg.mod_fields && !m->siege && !m->deck && name && readable(name, name + 5) && (_strnicmp(name, "CmBk", 4) || (g_test && getenv("H3HD_FIELD"))) && !GetModuleHandleA("HotA.dll")) { // (H3HD_FIELD: tests take the game's own for one)
 		static float part[136][16][3]; // where its ground begins: rows and those above them differ most, in most parts of their width, and rather low
 		memset(part, 0, sizeof part);
 		for (int y = 54; y < 136; y++) for (int x = 0; x < PAINT_W; x++) for (int i = 0; i < 3; i++) part[y][x / 50][i] += (px(x, y) >> (8 * i) & 255) / 50.f;

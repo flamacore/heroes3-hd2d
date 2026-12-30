@@ -158,7 +158,10 @@ void hd_init()
 	p_height = gl_program("ground relief", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, HEIGHT_FS } });
 	p_battle = gl_program("battlefield", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, BATTLE_FS } });
 	p_grass = gl_program("grass", { { GL_VERTEX_SHADER, sc + GROUND_LIB + GRASS_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + GRASS_FS } });
-	art_programs(0);
+	for (int f = g_test && getenv("H3HD_SHADERS") ? 6 : 0; f >= 0; f--) { // (tools/smoke.py: every one there is)
+		art_programs(f);
+		if (g_test && getenv("H3HD_SHADERS")) town_shaders(f);
+	}
 	p_gshadow = gl_program("ground shadow", { { GL_VERTEX_SHADER, sh + GROUND_VS }, { GL_FRAGMENT_SHADER, "#version 460 core\nvoid main() {}\n" } });
 	p_sea = gl_program("sea", { { GL_VERTEX_SHADER, sc + SEA_VS }, { GL_FRAGMENT_SHADER, sc + GROUND_LIB + FFT_WAVES_GLSL + GBUF + SEA_FS } });
 	p_cshadow = gl_program("sprite shadows", { { GL_VERTEX_SHADER, sc + CARD_VS }, { GL_FRAGMENT_SHADER, sh + CARD_ART + ENLARGE + CARD_FS } });
@@ -674,7 +677,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
 	const V3 sunw = { sinf(az) * cosf(el), -cosf(az) * cosf(el), sinf(el) }, sun = dir_view(sunw);
 	const float shine = h.sun * (1 - .62f * dusk) * (town ? own.power : 1.f), power = shine * deep(.45f), warm = std::max(d4, 0.f), cool = std::max(-d4, 0.f);
-	const float day_ = std::min(h.sun * (1 - .62f * dusk), 1.f), sky = (town ? std::max(h.sky, 0.f) * .5f + .5f : std::max(h.sky, 0.f)) * (.32f + .68f * day_), share = std::max(.62f, h.shadow_strength), all = sky * (1 - share) + day_ * share, night = std::max(std::clamp(1 - all * 1.4f, 0.f, 1.f), .8f * dusk);
+	const float day_ = std::min(h.sun * (1 - .62f * dusk), 1.f), sky = (town ? std::max(h.sky, 0.f) * .5f + .5f : std::max(h.sky, 0.f)) * (.32f + .68f * day_), share = std::max(.62f, h.shadow_strength), all = sky * (1 - share) + day_ * share, night = std::max(std::clamp(1 - all * deep(.45f) * 1.4f, 0.f, 1.f), .8f * dusk);
 	const V3 sunc = under ? V3{ deep(.70f), deep(.82f), 1.f } : V3{ 1.f, .95f - .17f * warm - .05f * cool, .86f - .36f * warm - .04f * cool };
 	V3 ambient = under ? V3{ deep(.74f), deep(.78f), deep(.92f) } : V3{ 1.f + .05f * warm, 1.f - .04f * warm - .02f * cool, 1.f - .14f * warm + .03f * cool };
 	ambient = { ambient.x * (1 - .42f * (1 - day_)), ambient.y * (1 - .22f * (1 - day_)), ambient.z * (1 + .2f * (1 - day_)) }; // the moon's
@@ -702,6 +705,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			if (V3 d = o.p - l.p; dot(d, d) < .06f * (o.r + l.r) * (o.r + l.r)) { o.c = o.c + l.c * .35f, o.r = std::max({ o.r, l.r, std::min(o.r * 1.03f, l.r * 1.4f) }); return; } // (no endless growth, where there are many)
 		s_lights.push_back(l);
 	};
+	Light torch = {}; // the hero's
 	for (size_t i = 0; i < b.spr.size(); i++) {
 		const Spr& s = b.spr[i];
 		float X = s.x, Y = s.y, AX = s.ax, AY = s.ay;
@@ -757,8 +761,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			clouds.push_back({ from_view(q * (1 - (v.r0 + 4) / std::max(q.z, 100.f))), q.z, (float)(s.uid * 37 % 101) * .173f, &v }); // (just before the picture)
 			if (h.lights > 0 && h.volcano_glow > 0) light(from_view(q) + V3{ 0, 12, 10 }, 60 + v.r0 * 12, V3{ 1.f, .36f, .10f } * (h.volcano_glow * (.9f + .35f * night) * (.9f + .1f * sinf(time * 7 + i))));
 		}
-		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) light({ X + 48, Y + 6, land_height(land, X + 48, Y) + 60 }, 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night)); // a torch
+		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) torch = { to_view({ X + 48, Y + 6, land_height(land, X + 48, Y) + 60 }), 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night) };
 	}
+	if (torch.p.z > 0) s_lights.push_back(torch); // (never one with a flame it passes: it would stay behind there)
 	// Track emissive clusters by building and local cell. A change in one flame
 	// must not reset the phases of all the lights drawn after it.
 	struct TownEmitter { GlowHistory glow; bool seen; };

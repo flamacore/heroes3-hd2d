@@ -65,8 +65,8 @@ static void blur(std::vector<float>& f, int w, int h, int r)
 	}
 }
 
-// Which way the rivers run: each along its bed to that of its ends which is nearest to the sea (maps have them in pieces, few reach
-// it); without a sea, to the southernmost.
+// Which way the rivers run: each along its bed to where its delta is in the sea, or else to that of its ends which is nearest to it
+// (maps have them in pieces, few reach it); without a sea, to the southernmost.
 // moves: the cells (4 px) with something that flows
 static void make_flow(const MapData& m, int level, Land& l, const std::vector<char>& moves)
 {
@@ -90,6 +90,11 @@ static void make_flow(const MapData& m, int level, Land& l, const std::vector<ch
 				all[i].links++, all[i].dx = -DX[k], all[i].dy = -DY[k];
 				if (!seen[n]) seen[n] = 1, all.push_back({ n, 0, 1, 0 });
 			}
+		for (End& e : all) if (!sea[e.t]) { // a delta lies in the sea and has no end: out of it to where there is only water
+			int dx = 0, dy = 0;
+			for (int k = 0; k < 9; k++) if (const int x = e.t % m.w + k % 3 - 1, y = e.t / m.w + k / 3 - 1; x >= 0 && y >= 0 && x < m.w && y < m.h && !river(x, y) && !sea[y * m.w + x]) dx += k % 3 - 1, dy += k / 3 - 1;
+			if (dx || dy) e.links = 0, e.dx = abs(dx) > abs(dy) ? dx : 0, e.dy = abs(dx) > abs(dy) ? 0 : dy;
+		}
 		auto rank = [&](const End& e) { return std::tuple(e.links > 1, sea[e.t], -e.t); };
 		const End& s = *std::min_element(all.begin(), all.end(), [&](const End& a, const End& b) { return rank(a) < rank(b); });
 		for (const End& e : all) if (&e == &s || (e.links < 2 && sea[e.t] <= 9)) // (it can have more than one mouth)
@@ -253,6 +258,9 @@ bool land_check() // (tests) a pond 4 tiles wide in a meadow: deep inside, even 
 	for (int x = 0; x < 12; x++) brook.cell[x * 4 + 1] = 0, brook.cell[x * 4 + 3] = T_WATER; // now there is one in the north
 	brook.land[0] = {}, make_land(brook, 0);
 	for (int y = 40; y < 370; y += 7) if (r.flow[((size_t)(y / 4) * r.sw + 43) * 2 + 1] > -100) return false;
+	for (int i = 4; i < 7; i++) brook.cell[(12 + i) * 4 + 3] = T_WATER, brook.cell[(12 + i) * 4 + 1] = brook.cell[(24 + i) * 4 + 1] = 2; // a delta there: it has no loose end, the brook has one in the south
+	brook.land[0] = {}, make_land(brook, 0);
+	if (r.flow[((size_t)(300 / 4) * r.sw + 43) * 2 + 1] > -100) return false;
 	for (int i = 1024; i < 2048; i++) m.px.push_back(0xff808080); // a road across it: a ford, and it still runs south below that
 	brook = m, brook.n = 3, brook.cell[(5 * 12 + 5) * 4 + 2] = 3, make_land(brook, 0);
 	if (r.shore[(size_t)(190 / 4) * r.sw + 43] > -1 || std::max(r.shore[(size_t)(164 / 4) * r.sw + 43], r.shore[(size_t)(164 / 4) * r.sw + 44]) < 1 || r.flow[((size_t)(100 / 4) * r.sw + 43) * 2 + 1] < 100) return false;

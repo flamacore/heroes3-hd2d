@@ -14,10 +14,11 @@ def start(env={}):
     u,k=C.WinDLL('user32',use_last_error=True),C.WinDLL('kernel32',use_last_error=True)
     u.CreateDesktopW.restype=W.HANDLE; u.CreateDesktopW.argtypes=[W.LPCWSTR,W.LPCWSTR,C.c_void_p,W.DWORD,W.DWORD,C.c_void_p]
     if not u.CreateDesktopW('h3hd',None,None,0,0x1ff,None): raise SystemExit('no desktop: %d'%C.get_last_error())
-    for f in (os.environ.get('H3_DLL',r'build\test\ddraw.dll'),r'helper\bin\h3rt.exe',r'helper\bin\h3rt_nvngx.dll_forwarder.dll'): # (the last game and its helper may still be closing)
+    at=MOD or RUN
+    for f,to in ((os.environ.get('H3_DLL',r'build\test\ddraw.dll'),MOD+r'\EraPlugins\Heroes3D.dll' if MOD else RUN+r'\ddraw.dll'),(r'helper\bin\h3rt.exe',at),(r'helper\bin\h3rt_nvngx.dll_forwarder.dll',at)): # (the last game and its helper may still be closing)
         for t in range(50):
             if not os.path.exists(ROOT+'\\'+f): break
-            try: shutil.copy(ROOT+'\\'+f,(MOD+r'\EraPlugins\Heroes3D.dll' if f.endswith('ddraw.dll') else MOD) if MOD else RUN); break
+            try: shutil.copy(ROOT+'\\'+f,to); break
             except PermissionError: time.sleep(.1)
         else: raise SystemExit(f+' is in use')
     e=dict(os.environ,H3HD_TEST=NAME,**env); e['__COMPAT_LAYER']='RunAsInvoker'

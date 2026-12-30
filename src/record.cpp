@@ -854,6 +854,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 	const uint8_t eye = at<uint8_t>(0x69cd08);
 	const uint32_t counter = *(uint32_t*)(adv + 0x100);
 	const char* heroes = MAINP + *(uint32_t*)0x4317ee;
+	static int bearer = -1; // the hero with the torch: whom the player at the screen chose last, also while a window is open or others move
+	if (const int id = *(int*)(PLAYER + 4); id != -1 && eye & 1 << *(uint8_t*)(heroes + id * 0x492 + 0x22)) bearer = id;
 
 	w->fog.resize((size_t)map.w * map.h);
 	for (size_t i = 0; i < w->fog.size(); i++) w->fog[i] = (uint8_t)fog[i] & eye ? 0 : 255;
@@ -915,7 +917,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 		const int g = GROUP[face & 7] + (walk >= 0 ? 5 : 0), f = walk >= 0 ? walk : 0;
 		const int hx = (int)lroundf(x / 32.f), hy = (int)lroundf(y / 32.f);
 		const Key k = { 0, hy, 2, hx, 0 };
-		const int fxs = FX_HERO | (active ? FX_ACTIVE : 0);
+		const int fxs = FX_HERO | (id == bearer && eye & 1 << owner ? FX_ACTIVE : 0);
 		const uint32_t uid = 0x10000 + id * 4;
 		const size_t from = list.size();
 		if (*(uint32_t*)(h + 0x105) & 0x40000) {
