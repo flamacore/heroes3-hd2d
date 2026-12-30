@@ -131,6 +131,10 @@ vec2 reliefAt(vec2 p, vec2 way, float lod) // the point the eye meets first; way
 	float a = z0 - h0, b = h - z;
 	return p + way * (1.0 - mix(z0, z, a + b > 1e-5 ? clamp(a / (a + b), 0.0, 1.0) : 1.0));
 }
+vec2 seenAt(vec2 p, vec3 V, float lod, float calm) // and that point for one of the flat ground; V: from the eye to there
+{
+	return u_rel.x > 0.0 && calm > 0.0 ? reliefAt(p, V.xy / max(-V.z, 0.35 * length(V.xy)) * u_rel.x * calm, lod) : p;
+}
 // what it does to the light there: x toward the sun, y in its hollows; and its slope (depth: for the light, whatever the eye's is)
 vec2 reliefLight(vec2 p, float depth, float px, float lod, vec3 n, vec3 sun, out vec2 slope)
 {

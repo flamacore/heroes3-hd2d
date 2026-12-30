@@ -22,8 +22,10 @@ template <class T> inline T& at(uint32_t a) { return *(T*)a; }
 
 // hook.cpp
 bool patch(uint32_t addr, const void* bytes, size_t n);
-void* hook(uint32_t addr, void* to, int len);   // jmp at addr, returns the way back in (its first len bytes, moved)
-void* hook_over(uint32_t addr, void* to);       // the same, also over another mod's jump; null: unknown code
+// was: gets the way back in before the switch (HD Mod draws its loading screen from a thread of its own: it can come through at once)
+void* hook(uint32_t addr, void* to, int len, void** was = nullptr); // jmp at addr, returns the way back in (its first len bytes, moved)
+void* hook_over(uint32_t addr, void* to, void** was);               // the same, also over another mod's jump; null: unknown code
+template <class F> F hook_over(uint32_t addr, void* to, F& was) { return (F)hook_over(addr, to, (void**)&was); }
 void iat(uint32_t slot, void* to, void** old);  // an import of the game's
 bool import_over(const char* mod, const char* name, void* to); // an import by name, of a module (null: the game)
 

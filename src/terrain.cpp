@@ -3,6 +3,8 @@
 #include "scene.h"
 #include <algorithm>
 #include <cmath>
+#include <queue>
+#include <tuple>
 
 static float hash(int x, int y)
 {
@@ -63,12 +65,101 @@ static void blur(std::vector<float>& f, int w, int h, int r)
 	}
 }
 
+// Which way the rivers run: each along its bed to that of its ends which is nearest to the sea (maps have them in pieces, few reach
+// it); without a sea, to the southernmost.
+// moves: the cells (4 px) with something that flows
+static void make_flow(const MapData& m, int level, Land& l, const std::vector<char>& moves)
+{
+	const uint16_t* c = &m.cell[(size_t)level * m.w * m.h * 4];
+	auto river = [&](int x, int y) { return x >= 0 && y >= 0 && x < m.w && y < m.h && c[(y * m.w + x) * 4 + 1]; };
+	static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { 1, 0, -1, 0 };
+	std::vector<char> seen((size_t)m.w * m.h);
+	std::vector<float> sea(seen.size()), left((size_t)l.sw * l.sh, 1e9f); // tiles to it, squared; the way that is left from there, in cells
+	for (size_t i = 0; i < sea.size(); i++) sea[i] = c[i * 4 + 3] == T_WATER ? 0 : 1e12f;
+	distances(sea, m.w, m.h);
+	std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> q;
+	struct End { int t, dx, dy, links; }; // of that tile; it runs out of it that way
+	std::vector<End> all;
+	for (int t0 = 0; t0 < m.w * m.h; t0++) {
+		if (seen[t0] || !c[t0 * 4 + 1]) continue;
+		all.assign(1, { t0, 0, 1, 0 }), seen[t0] = 1;
+		for (size_t i = 0; i < all.size(); i++)
+			for (int k = 0; k < 4; k++) {
+				const int x = all[i].t % m.w + DX[k], y = all[i].t / m.w + DY[k], n = y * m.w + x;
+				if (!river(x, y)) continue;
+				all[i].links++, all[i].dx = -DX[k], all[i].dy = -DY[k];
+				if (!seen[n]) seen[n] = 1, all.push_back({ n, 0, 1, 0 });
+			}
+		auto rank = [&](const End& e) { return std::tuple(e.links > 1, sea[e.t], -e.t); };
+		const End& s = *std::min_element(all.begin(), all.end(), [&](const End& a, const End& b) { return rank(a) < rank(b); });
+		for (const End& e : all) if (&e == &s || (e.links < 2 && sea[e.t] <= 9)) // (it can have more than one mouth)
+			for (int k = 0; k < 64; k++) {
+				const int x = k % 8, y = k / 8, i = (e.t / m.w * 8 + y) * l.sw + e.t % m.w * 8 + x;
+				if (moves[i]) left[i] = e.dx > 0 ? 7.f - x : e.dx < 0 ? x : e.dy > 0 ? 7.f - y : y, q.push({ left[i], i });
+			}
+	}
+	while (!q.empty()) {
+		const auto [d, i] = q.top();
+		q.pop();
+		if (d > left[i]) continue;
+		const int x = i % l.sw, y = i / l.sw;
+		for (int k = 0; k < 9; k++) {
+			const int u = x + k % 3 - 1, v = y + k / 3 - 1, n = v * l.sw + u;
+			if (k == 4 || u < 0 || v < 0 || u >= l.sw || v >= l.sh || !river(u / 8, v / 8)) continue;
+			const float to = d + (k & 1 ? 1.f : 1.414f) * (moves[n] ? 1 : 5); // (a gap in what is painted doesn't end it)
+			if (to < left[n]) left[n] = to, q.push({ to, n });
+		}
+	}
+	auto around = [&](int i, int r, auto f) { const int x = i % l.sw, y = i / l.sw; for (int v = std::max(y - r, 0); v <= std::min(y + r, l.sh - 1); v++) for (int u = std::max(x - r, 0); u <= std::min(x + r, l.sw - 1); u++) f(v * l.sw + u, (float)(u - x), (float)(v - y)); };
+	struct V { float x, y; };
+	std::vector<V> way(left.size());
+	std::vector<int> cells, rim;
+	for (int i = 0; i < (int)left.size(); i++) if (moves[i] && left[i] < 1e8f) {
+		V g = {};
+		around(i, 3, [&](int n, float u, float v) { if (moves[n] && left[n] < 1e8f && n != i) { const float s = std::clamp(left[i] - left[n], -6.f, 6.f) / (u * u + v * v); g.x += u * s, g.y += v * s; } });
+		const float s = sqrtf(g.x * g.x + g.y * g.y);
+		if (s > 1e-3f) way[i] = { g.x / s, g.y / s }, cells.push_back(i);
+	}
+	if (cells.empty()) return;
+	// smooth, also over its banks; and at its mouth it fades out into the sea
+	std::vector<V> out(way.size());
+	std::fill(seen.begin(), seen.end(), 0), seen.resize(left.size());
+	for (int i : cells) around(i, 3, [&](int n, float, float) {
+		if (seen[n]++) return;
+		V s = {};
+		float w = 0;
+		around(n, 3, [&](int k, float u, float v) { if (way[k].x || way[k].y) { const float a = 1 / (1 + u * u + v * v); s.x += way[k].x * a, s.y += way[k].y * a, w += a; } });
+		const float len = sqrtf(s.x * s.x + s.y * s.y) / w, f = std::min(1 / std::max(len, 1e-3f), 1.5f) / w;
+		out[n] = { s.x * f, s.y * f }, rim.push_back(n);
+	});
+	for (int ring = 0; ring < 12; ring++) {
+		std::vector<int> next;
+		for (int i : rim) around(i, 1, [&](int n, float, float) { if (!seen[n] && l.shore[n] > 0) seen[n] = 1, next.push_back(n); });
+		std::vector<V> v;
+		for (int i : next) {
+			V s = {};
+			int w = 0;
+			around(i, 1, [&](int n, float, float) { if (out[n].x || out[n].y) s.x += out[n].x, s.y += out[n].y, w++; });
+			v.push_back({ s.x * .87f / std::max(w, 1), s.y * .87f / std::max(w, 1) });
+		}
+		for (size_t k = 0; k < next.size(); k++) out[next[k]] = v[k];
+		rim.swap(next);
+	}
+	l.flow.resize(out.size() * 2);
+	for (size_t i = 0; i < out.size(); i++) l.flow[i * 2] = (int8_t)lroundf(out[i].x * 127), l.flow[i * 2 + 1] = (int8_t)lroundf(out[i].y * 127);
+}
+
 void make_land(MapData& m, int level)
 {
 	Land& l = m.land[level];
 	l.sw = m.w * 8, l.sh = m.h * 8;
 	std::vector<float> wet((size_t)l.sw * l.sh), rock(wet.size()), stream(wet.size(), -9.f); // the share of a cell's 4 x 4 pixels
 	auto pixel = [&](uint16_t c, int x, int y) { return m.px[(size_t)((c & 0x3fff) - 1) * 1024 + (c & 0x8000 ? 31 - y : y) * 32 + (c & 0x4000 ? 31 - x : x)]; };
+	auto road = [&](int x, int y) { // over a river it is a ford (it runs half a tile lower than its tile)
+		if ((y -= 16) < 0) return false;
+		const uint16_t c = m.cell[(((size_t)level * m.h + y / 32) * m.w + x / 32) * 4 + 2];
+		return c && pixel(c, x & 31, y & 31) >> 24;
+	};
 	auto liquid = [](uint32_t p) { const int a = p >> 24; return a == LIQ_WATER || a == LIQ_MUD; }; // (lava is a glowing ground: with a bed, there is water beside it)
 	for (int ty = 0; ty < m.h; ty++)
 		for (int tx = 0; tx < m.w; tx++) {
@@ -78,7 +169,7 @@ void make_land(MapData& m, int level)
 			for (int y = 0; y < 32; y++)
 				for (int x = 0; x < 32; x++) {
 					float& w = wet[(size_t)(ty * 8 + y / 4) * l.sw + tx * 8 + x / 4];
-					if (c[1] && liquid(pixel(c[1], x, y))) w += 1 / 16.f;
+					if (c[1] && liquid(pixel(c[1], x, y)) && !road(tx * 32 + x, ty * 32 + y)) w += 1 / 16.f;
 					else if (c[0] && sea && liquid(pixel(c[0], x, y))) w += 1 / 16.f;
 					if (stone && c[0] && !(pixel(c[0], x, y) & 0xffffff)) rock[(size_t)(ty * 8 + y / 4) * l.sw + tx * 8 + x / 4] += 1 / 16.f;
 				}
@@ -93,7 +184,7 @@ void make_land(MapData& m, int level)
 	auto drowned = [&](int x, int y) {
 		if (x < 0 || y < 0 || x >= m.w * 32 || y >= m.h * 32) return false;
 		const uint16_t* c = &m.cell[(((size_t)level * m.h + y / 32) * m.w + x / 32) * 4];
-		return (c[1] && liquid(pixel(c[1], x & 31, y & 31))) || (c[0] && c[3] == T_WATER && liquid(pixel(c[0], x & 31, y & 31)));
+		return (c[1] && liquid(pixel(c[1], x & 31, y & 31)) && !road(x, y)) || (c[0] && c[3] == T_WATER && liquid(pixel(c[0], x & 31, y & 31)));
 	};
 	for (int i = 0; i < l.sw * l.sh; i++) {
 		const int x = i % l.sw, y = i / l.sw;
@@ -103,6 +194,16 @@ void make_land(MapData& m, int level)
 		stream[i] = (near_[1] < near_[0] ? sqrtf(near_[0]) : 1 - sqrtf(near_[1])) * 1.6f + .8f; // (steeper: the narrowest arms are full of water too)
 		l.shore[i] = std::max(l.shore[i], stream[i]);
 	}
+	std::vector<char> moves(wet.size());
+	bool any = false;
+	for (int i = 0; i < l.sw * l.sh; i++) {
+		const uint16_t r = m.cell[(((size_t)level * m.h + i / l.sw / 8) * m.w + i % l.sw / 8) * 4 + 1];
+		if (!r) continue;
+		int n = 0;
+		for (int k = 0; k < 16; k++) { const int a = pixel(r, i % l.sw % 8 * 4 + k % 4, i / l.sw % 8 * 4 + k / 4) >> 24; n += a == LIQ_WATER || a == LIQ_MUD || a == LIQ_LAVA; }
+		moves[i] = n > 2, any |= n > 2;
+	}
+	if (any) make_flow(m, level, l, moves);
 	blur(rock, l.sw, l.sh, 2), blur(rock, l.sw, l.sh, 1);
 	// how hilly each kind of ground is
 	static const float AMP[12] = { 9, 12, 9, 12, 4, 15, 8, 11, 0, 0, 24, 15 };
@@ -148,5 +249,12 @@ bool land_check() // (tests) a pond 4 tiles wide in a meadow: deep inside, even 
 	make_land(brook, 0);
 	const Land& r = brook.land[0];
 	for (int y = 40; y < 340; y += 7) if (std::max(r.shore[(size_t)(y / 4) * r.sw + 43], r.shore[(size_t)(y / 4) * r.sw + 44]) < 1 || land_height(r, 175, (float)y) > -4.5f || r.shore[(size_t)(y / 4) * r.sw + 46] > -1) return false;
+	if (r.flow[(200 / 4 * r.sw + 43) * 2 + 1] < 100) return false; // (no sea: it runs south)
+	for (int x = 0; x < 12; x++) brook.cell[x * 4 + 1] = 0, brook.cell[x * 4 + 3] = T_WATER; // now there is one in the north
+	brook.land[0] = {}, make_land(brook, 0);
+	for (int y = 40; y < 370; y += 7) if (r.flow[((size_t)(y / 4) * r.sw + 43) * 2 + 1] > -100) return false;
+	for (int i = 1024; i < 2048; i++) m.px.push_back(0xff808080); // a road across it: a ford, and it still runs south below that
+	brook = m, brook.n = 3, brook.cell[(5 * 12 + 5) * 4 + 2] = 3, make_land(brook, 0);
+	if (r.shore[(size_t)(190 / 4) * r.sw + 43] > -1 || std::max(r.shore[(size_t)(164 / 4) * r.sw + 43], r.shore[(size_t)(164 / 4) * r.sw + 44]) < 1 || r.flow[((size_t)(100 / 4) * r.sw + 43) * 2 + 1] < 100) return false;
 	return fabsf(s(192, 192) - 64) < 5 && fabsf(s(128, 192)) < 5 && fabsf(s(32, 192) + 96) < 6 && land_height(l, 192, 192) < -20 && land_height(l, 30, 30) > -12;
 }

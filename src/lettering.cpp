@@ -88,7 +88,7 @@ bool ready, tried;
 
 void lettering_init()
 {
-	if (at<uint8_t>(0x4b4f00) == 0xe9) original = (Draw)hook_over(0x4b4f00, draw);
+	if (at<uint8_t>(0x4b4f00) == 0xe9) hook_over(0x4b4f00, draw, original);
 	if (!original) logf("Game font renderer not recognized, retaining bitmap text");
 }
 

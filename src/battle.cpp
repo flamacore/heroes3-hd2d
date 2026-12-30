@@ -849,11 +849,11 @@ bool battle_drag(UINT m, WPARAM w, int x, int y)
 void battle_init()
 {
 	bool ok = true;
-	auto over = [&](uint32_t a, void* to) { void* p = hook_over(a, to); if (!p) logf("battles: %x is not as I know it", a), ok = false; return p; };
-	o_def[0] = (def_t)over(0x47b610, h_def0), o_def[1] = (def_t)over(0x47b680, h_def1), o_def[2] = (def_t)over(0x47ba90, h_def2);
-	o_pcx8 = (pcx_t)over(0x44f940, h_pcx8), o_pcx16 = (pcx_t)over(0x44df80, h_pcx16);
-	o_label = (own_t)over(0x495460, h_label), o_stack = (stack_t_)over(0x43de60, h_stack);
-	o_shoot = (shoot_t)over(0x43efe0, h_shoot), o_spell = (spell_t)over(0x496590, h_spell), o_redraw = (redraw_t)over(0x493fc0, h_redraw);
-	o_window = (window_t)over(0x5ff5e0, h_window);
+	auto over = [&](uint32_t a, void* to, auto& was) { if (!hook_over(a, to, was)) logf("battles: %x is not as I know it", a), ok = false; };
+	over(0x47b610, h_def0, o_def[0]), over(0x47b680, h_def1, o_def[1]), over(0x47ba90, h_def2, o_def[2]);
+	over(0x44f940, h_pcx8, o_pcx8), over(0x44df80, h_pcx16, o_pcx16);
+	over(0x495460, h_label, o_label), over(0x43de60, h_stack, o_stack);
+	over(0x43efe0, h_shoot, o_shoot), over(0x496590, h_spell, o_spell), over(0x493fc0, h_redraw, o_redraw);
+	over(0x5ff5e0, h_window, o_window);
 	s_ok = ok;
 }

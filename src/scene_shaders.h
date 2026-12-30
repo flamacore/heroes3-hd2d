@@ -27,6 +27,8 @@ float fbm(vec2 p)
 }
 layout(binding = 0) uniform sampler2D u_hgt;   // a node every 8 px
 layout(binding = 6) uniform sampler2D u_shore; // px into the water, a cell every 4 px
+layout(binding = 7) uniform sampler2D u_flow;  // which way a river runs there, a cell every 4 px
+vec2 flowAt(vec2 p) { return texture(u_flow, p / 4.0 / vec2(textureSize(u_flow, 0))).xy; }
 float landHeight(vec2 p) { return texture(u_hgt, (p / 8.0 + 0.5) / vec2(textureSize(u_hgt, 0))).r; }
 float shoreAt(vec2 p) // smooth between the cells
 {
@@ -47,7 +49,7 @@ layout(binding = 1) uniform sampler2DArray u_tiles; // a: what kind of pixel
 uniform ivec4 u_org;  // origin (px), the map's size (tiles)
 uniform int u_level;
 layout(location = 0) out vec4 o_col;  // times a; a: 1 - water
-layout(location = 1) out vec4 o_kind; // lava, mud, ice, void
+layout(location = 1) out vec4 o_kind; // lava, mud, ice, a river or road
 vec4 tile(uint c, ivec2 q)
 {
 	if ((c & 0x3fffu) == 0u) return vec4(0.0);
@@ -61,15 +63,16 @@ void main()
 	uvec4 c = texelFetch(u_cell, (p >> 5) + ivec2(0, u_level * u_org.w), 0);
 	vec4 t = tile(c.r, p & 31), r = tile(c.g, p & 31);
 	if (r.a > 0.0) t = r;
+	float on = r.a;
 	ivec2 q = p - ivec2(0, 16); // (roads run half a tile lower)
 	if (q.y >= 0) {
 		vec4 d = tile(texelFetch(u_cell, (q >> 5) + ivec2(0, u_level * u_org.w), 0).b, q & 31);
-		if (d.a > 0.0) t = d;
+		if (d.a > 0.0) t = d, on = 1.0;
 	}
 	int a = int(t.a * 255.0 + 0.5);
 	float dry = a == 64 ? 0.0 : 1.0;
 	o_col = vec4(t.rgb * dry, dry);
-	o_kind = vec4(a == 96, a == 128, a == 160, c.a == 9u && dot(t.rgb, vec3(1.0)) < 0.01);
+	o_kind = vec4(a == 96, a == 128, a == 160, on > 0.0);
 }
 )";
 
@@ -419,9 +422,7 @@ void main()
 	bool deep = u_relq.w > 0.0;
 	if (deep) {
 		float px = max(length(dx), length(dy)), lod = max(log2(px * u_relq.z), 0.0), calm = calmAt(wet);
-		vec3 V = v_w - u_eye.xyz;
-		vec2 way = V.xy / max(-V.z, 0.35 * length(V.xy)) * u_rel.x * calm;
-		if (u_rel.x > 0.0 && calm > 0.0) at_ = reliefAt(at_, way, lod);
+		at_ = seenAt(at_, v_w - u_eye.xyz, lod, calm);
 		if (calm > 0.0) shaped = reliefLight(at_, 8.0 * calm, px, lod, n, u_sunw, slope);
 	}
 	vec3 c = groundAt(at_, dx, dy, true, b);
@@ -435,7 +436,15 @@ void main()
 	float t = u_eye.w, gloss = 0.0;
 	if (k.r > 0.02) { // lava: a crust that drifts over the glow
 		vec2 q = at_ * 0.05;
-		float n = fbm(q + vec2(t * 0.06, t * 0.03) + fbm(q * 1.7 - t * 0.04)), hot = smoothstep(0.35, 0.62, n);
+		float n = fbm(q + vec2(t * 0.06, t * 0.03) + fbm(q * 1.7 - t * 0.04)), run = 0.0;
+		vec2 F = flowAt(at_);
+		for (int i = 0; i < 2 && dot(F, F) > 0.01; i++) { // a river of it: down its course
+			float f = fract(t * 0.25 + float(i) * 0.5);
+			vec2 o = q - F * (f - 0.5) * 1.6 + float(i) * 7.3;
+			run += (1.0 - abs(2.0 * f - 1.0)) * fbm(o + fbm(o * 1.7));
+		}
+		n = mix(n, run, smoothstep(0.1, 0.6, length(F)));
+		float hot = smoothstep(0.35, 0.62, n);
 		vec3 glow = mix(vec3(0.95, 0.16, 0.02), vec3(1.0, 0.72, 0.22), hot);
 		float w = smoothstep(0.1, 0.6, k.r);
 		c = mix(c, mix(vec3(0.12, 0.03, 0.02), glow, 0.35 + 0.65 * hot), w);
@@ -473,6 +482,25 @@ in vec3 v_w;
 uniform vec4 u_sea;   // waves, foam, clarity, sun
 uniform vec2 u_tide;  // 1 / how broad its pattern is, its time
 uniform vec3 u_deep, u_shallow, u_sunw;
+// What a river carries: streaks along its course that move down it (two sets in turn, each fades out before it is drawn too
+// far), 0..1; and their slope
+float streak(vec2 p, vec2 F)
+{
+	float s = 0.0;
+	for (int k = -3; k <= 3; k++) s += vnoise((p + F * float(k) * 3.4) * 0.36);
+	return smoothstep(0.27, 0.73, s / 7.0);
+}
+vec3 current(vec2 p, vec2 F, float t)
+{
+	vec3 r = vec3(0.0);
+	for (int k = 0; k < 2; k++) {
+		float f = fract(t * 0.5 + vnoise(p * 0.008) + float(k) * 0.5);
+		vec2 q = p - F * (f - 0.5) * 40.0 + float(k) * vec2(37.0, 71.0);
+		float a = streak(q, F);
+		r += (1.0 - abs(2.0 * f - 1.0)) * vec3(a, (streak(q + vec2(1.2, 0.0), F) - a) / 1.2, (streak(q + vec2(0.0, 1.2), F) - a) / 1.2);
+	}
+	return r;
+}
 float caustic(vec2 p, float t)
 {
 	float c = 0.0;
@@ -490,7 +518,9 @@ void main()
 	if (d < -1.2) discard;
 	vec4 kind = texture(u_ckind, (p - u_win.xy) * u_win.zw);
 	if (kind.r > 0.25) discard; // lava
-	float mud = smoothstep(0.1, 0.5, kind.g);
+	vec4 near_ = vec4(0.0);
+	for (int k = 0; k < 4; k++) near_ = max(near_, texture(u_ckind, (p + 5.0 * vec2(k < 2 ? k * 2 - 1 : 0, k < 2 ? 0 : k * 2 - 5) - u_win.xy) * u_win.zw)); // (its edge is a little wider than what is painted)
+	float mud = smoothstep(0.1, 0.5, max(kind.g, near_.g));
 	vec3 v = toView(v_w);
 	vec2 slope;
 	float var;
@@ -500,6 +530,10 @@ void main()
 	float gust = mix(0.5, 1.3, smoothstep(0.25, 0.75, fbm(w / 420.0 + t * vec2(0.012, 0.006))));
 	float rip = smoothstep(-1.0, 9.0, d) * u_sea.x * gust * mix(0.35, 0.95, wide) * (1.0 - 0.6 * mud);
 	slope *= rip;
+	vec2 F = flowAt(p);
+	float run = min(length(F) * 1.3, 1.0) * (1.0 - smoothstep(14.0, 46.0, d)); // a river: not the sea's waves, but its current
+	vec3 C = vec3(0.5, 0.0, 0.0);
+	if (run > 0.01) C = current(w, F, t), slope = mix(slope, C.yz * 1.5 * smoothstep(-1.0, 5.0, d) * u_sea.x * (1.0 - 0.5 * mud), run);
 	vec3 nw = normalize(vec3(-slope, 1.0)), V = -normalize(v);
 	float cosv = max(dot(V, dirView(vec3(0, 0, 1))), 0.15), bedd = clamp(d * 0.62, 0.0, 30.0) * mix(1.6, 1.0, wide);
 	vec3 bed = bedAt(p + nw.xy * min(d, 16.0) * 1.2) * mix(0.8, 0.55, smoothstep(0.0, 6.0, d));
@@ -507,10 +541,11 @@ void main()
 	vec3 T = exp(-vec3(0.16, 0.075, 0.058) / max(u_sea.z, 0.05) * bedd / cosv);
 	vec3 deep = mix(u_shallow, u_deep, smoothstep(4.0, 70.0, d));
 	vec3 body = bed * T + deep * (1.0 - T);
-	body = mix(body, vec3(0.58, 0.42, 0.25) * (0.7 + 0.6 * fbm(w * 0.07 + t * 0.05)), mud);
-	body = mix(body, vec3(0.085, 0.215, 0.33) * (0.8 + 0.5 * fbm(w * 0.09 - t * vec2(0.05, 0.08))), 0.72 * (1.0 - wide) * (1.0 - mud)); // a river, not a wet patch
+	body = mix(body, vec3(0.58, 0.42, 0.25) * (0.7 + 0.6 * mix(fbm(w * 0.07 + t * 0.05), C.x, run)), mud);
+	body = mix(body, vec3(0.085, 0.215, 0.33) * (0.8 + 0.5 * mix(fbm(w * 0.09 - t * vec2(0.05, 0.08)), C.x, run)), 0.72 * (1.0 - wide) * (1.0 - mud)); // a river, not a wet patch
+	body = mix(body, body * (0.72 + 0.56 * C.x) + vec3(0.09, 0.13, 0.15) * (1.0 - 0.6 * mud) * smoothstep(0.66, 0.95, C.x), run); // its streaks
 	body *= clamp(1.0 + dot(nw.xy, u_sunw.xy) * 0.75 * u_sea.w, 0.78, 1.45); // the swell: its sunny and its dark sides
-	vec3 cj = chop * rip * 1.2;
+	vec3 cj = chop * rip * 1.2 * (1.0 - run);
 	float fold = (1.0 - cj.x) * (1.0 - cj.y) - cj.z * cj.z, crest = smoothstep(0.45, 0.05, fold) * 0.6 * wide;
 	float pattern = fbm(w * 0.07 + vec2(t * 0.07, t * 0.05)), lace = fbm(w * 0.19 - vec2(t * 0.11, t * 0.08));
 	float open_ = smoothstep(14.0, 40.0, shoreAt(p + 26.0 * normalize(vec2(shoreAt(p + vec2(6, 0)) - shoreAt(p - vec2(6, 0)), shoreAt(p + vec2(0, 6)) - shoreAt(p - vec2(0, 6))) + 1e-4)));
@@ -664,6 +699,7 @@ flat in float v_lift;
 in float v_h;
 noperspective in vec2 v_pic;
 flat in vec3 v_whole;
+layout(binding = 2) uniform sampler2D u_ckind;
 layout(binding = 9) uniform sampler2DArray u_shape;
 uniform int u_mode;
 uniform float u_nearer;
@@ -709,12 +745,6 @@ void main()
 	float mag = max(length(dFdx(v_uv)), length(dFdy(v_uv)));
 	g_dx = dFdx(v_uv), g_dy = dFdy(v_uv);
 	vec4 c = mag < 1.0 ? mix(enlarge(t), atlas(t), smoothstep(0.8, 1.0, mag)) : atlas(t);
-	// Recover local contrast lost to resampling inside opaque moving sprites.
-	if (v_c.z < 0.0 && mag < 1.0 && c.a > 0.99) {
-		vec4 mean = 0.25*(atlas(t+vec2(1,0))+atlas(t-vec2(1,0))+
-		                  atlas(t+vec2(0,1))+atlas(t-vec2(0,1)));
-		if (mean.a > 0.99) c.rgb = clamp(c.rgb + clamp((c.rgb-mean.rgb)*0.28,-0.05,0.05),0.0,c.a);
-	}
 	if (mag > 1.3) { // made smaller: the average of what a pixel covers
 		vec2 a = dFdx(v_uv) * 0.25, b = dFdy(v_uv) * 0.25;
 		c = 0.25 * (atlas(t + a + b) + atlas(t + a - b) + atlas(t - a + b) + atlas(t - a - b));
@@ -744,8 +774,10 @@ void main()
 		return;
 	}
 	float a = clamp((c.a - 0.5) / clamp(mag * 0.8, 0.12, 1.0) + 0.5, 0.0, 1.0); // outlines: a pixel of softness however far the art is enlarged
-	// Intermediate poses already have filtered coverage from the motion pass.
-	if (v_c.z < 0.0) a = smoothstep(0.22, 0.78, c.a);
+	if (v_c.z < 0.0) { // Intermediate poses already have filtered coverage from the motion pass, where they move.
+		vec4 w = textureGather(u_pose, vec3(t / vec2(textureSize(u_pose, 0).xy), -v_c.z - 1.0), 3);
+		if (any(notEqual(w, step(0.5, w)))) a = smoothstep(0.22, 0.78, c.a);
+	}
 	if (v_line.a > 0.0 && a < 0.996) { // chosen, or under the mouse
 		float near_ = 0.0;
 		for (int k = 0; k < 12; k++) { float an = float(k) * 0.5235988; near_ = max(near_, atlas(t + vec2(cos(an), sin(an)) * 1.7).a); }
@@ -770,6 +802,12 @@ void main()
 			a *= 1.0 - broad * max(smoothstep(n - 0.12, n + 0.12, rim * 0.95 - 0.08), 0.4 * rim);
 			rgb *= 1.0 - 0.45 * rim;
 		}
+	}
+	if ((v_fx & 256) != 0) { // the rivers and roads are above it
+		vec3 V = turn(vec3(v_view.x, -v_view.y * u_cam.x - v_view.z * u_cam.y, v_view.y * u_cam.y - v_view.z * u_cam.x), -u_cam.w);
+		vec2 p = u_eye.xy + V.xy;
+		if (u_relq.w > 0.0) p = seenAt(p, V, max(log2(length(fwidth(v_uv)) * 0.7071 * u_relq.z), 0.0), calmAt(shoreAt(p)));
+		a *= 1.0 - smoothstep(0.3, 0.7, texture(u_ckind, (p - u_win.xy) * u_win.zw).a);
 	}
 	if (a < 0.004) discard;
 	vec3 n = v_n;

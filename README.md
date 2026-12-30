@@ -65,7 +65,7 @@ The biggest ones since the first release:
 - Creatures, heroes, flags and buildings can move more smoothly, with poses worked out between the original ones.
 - DLSS and AMD FSR come with one click in the settings. For slower cards there is also an FPS limit, and a 3D resolution that follows your frame rate. In the background the game draws less, and nothing while it is minimized.
 - New looks to choose from: borders and drifting mist for the map, six ways to enlarge the old art (none of them AI), sharp texts in a Windows font, a starry sky over the unexplored.
-- Rivers flow into the sea in one piece, narrow streams have water in them, and the airships of _Horn of the Abyss_ look and fly as they should.
+- Rivers run along their beds down to the sea, narrow streams have water in them, roads and rivers stay visible between dunes, and the airships of _Horn of the Abyss_ look and fly as they should.
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
 - Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game.

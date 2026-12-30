@@ -27,6 +27,7 @@ struct Spr {
 	uint16_t group, frame, frame_count;
 	bool adventure;
 	bool hdStack;
+	bool under;             // lies flat, below the rivers and roads
     bool windmill;
     // Fixed building silhouette, in atlas coordinates. Layer plus one, zero if absent.
     uint16_t baseU, baseV, baseLayer;
@@ -59,6 +60,7 @@ struct Land {               // one level's surface (terrain.cpp)
 	std::vector<float> z;
 	int sw = 0, sh = 0;     // px into the water (negative: to the shore), a value every 4 px
 	std::vector<float> shore;
+	std::vector<int8_t> flow; // which way its rivers run there (x, y; 127: 1); empty: it has none
 };
 enum { M_OAK, M_PINE = 3, M_ROCK = 6, M_DEAD = 9, M_WILLOW = 11, M_PALM = 13, M_BUSH = 15, M_SPIKE = 17, M_CACTUS = 19, M_CRYSTAL, M_TORCH, M_LAMP, M_COUNT };
 struct Plant { float x, y, z, turn, r, g, b, size; int kind; };

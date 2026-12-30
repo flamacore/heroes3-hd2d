@@ -59,8 +59,8 @@ static void trace_init()
 	for (int i = 0; i < (int)std::size(TRACED); i++, q += 32) { // pushad; push esp; push i; call traced; add esp, 8; popad; jmp the way back
 		const uint8_t c[] = { 0x60, 0x54, 0x6a, (uint8_t)i, 0xe8, 0, 0, 0, 0, 0x83, 0xc4, 8, 0x61, 0xe9, 0, 0, 0, 0 };
 		memcpy(q, c, sizeof c);
-		void* was = hook_over(TRACED[i], q);
-		if (!was) { logf("trace: %x is not as I know it", TRACED[i]); continue; }
+		void* was;
+		if (!hook_over(TRACED[i], q, &was)) { logf("trace: %x is not as I know it", TRACED[i]); continue; }
 		*(int32_t*)(q + 5) = (int32_t)traced - (int32_t)(q + 9), *(int32_t*)(q + 14) = (int32_t)was - (int32_t)(q + 18);
 	}
 }

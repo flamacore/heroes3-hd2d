@@ -408,6 +408,6 @@ void input_init(bool known) // (the game's thread, with its window and the other
 	}
 	pointer_size();
 	if (!known) return;
-	if (!(o_mouse = (mouse_t)hook_over(0x40e2c0, h_mouse)) || !(o_mouse2 = (mouse_t)hook_over(0x40de10, h_mouse2))) logf("the mouse functions are not the ones I know");
-	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !(o_info = (info_t)hook_over(0x40a530, h_info))) logf("a right click's windows stay where the game puts them");
+	if (!hook_over(0x40e2c0, h_mouse, o_mouse) || !hook_over(0x40de10, h_mouse2, o_mouse2)) logf("the mouse functions are not the ones I know");
+	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !hook_over(0x40a530, h_info, o_info)) logf("a right click's windows stay where the game puts them");
 }

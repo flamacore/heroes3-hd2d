@@ -86,9 +86,18 @@ vec2 endOffset(int i, vec2 q) {
 	return hit;
 }
 
+// Between the texels a picture loses contrast: as much of it back as that costs, nothing where it stands still.
+// (Sharper poses than originals made whole buildings flicker.)
+vec4 crisp(int i, vec2 q) {
+	vec4 c = pixel(i, q), mean = 0.25*(pixel(i,q+vec2(1,0))+pixel(i,q-vec2(1,0))+pixel(i,q+vec2(0,1))+pixel(i,q-vec2(0,1)));
+	vec2 f = fract(q - 0.5);
+	f *= 4.0*(1.0-f);
+	if (min(c.a,mean.a) > 0.99) c.rgb = clamp(c.rgb + max(f.x,f.y)*clamp((c.rgb-mean.rgb)*0.28,-0.05,0.05),0.0,c.a);
+	return c;
+}
 vec4 posePixel(int i, vec2 q) {
 	vec2 f = fract(q - 0.5);
-	return pixel(i, q + smoothstep(vec2(0), vec2(1), f) - f);
+	return crisp(i, q + smoothstep(vec2(0), vec2(1), f) - f);
 }
 void main() {
 	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
@@ -110,8 +119,8 @@ void main() {
         // Trace both endpoints around the axle. Do not rotate the masonry.
         vec2 r = p-hub;
         float a=phase*0.19634954, b=a-0.19634954;
-        vec4 u=pixel(0,hub+mat2(cos(a),sin(a),-sin(a),cos(a))*r);
-        vec4 v=pixel(1,hub+mat2(cos(b),sin(b),-sin(b),cos(b))*r);
+        vec4 u=crisp(0,hub+mat2(cos(a),sin(a),-sin(a),cos(a))*r);
+        vec4 v=crisp(1,hub+mat2(cos(b),sin(b),-sin(b),cos(b))*r);
         vec4 x=pixel(0,p), y=pixel(1,p);
         // Outside the current sail sector use the endpoint whose sail is
         // farther away. This exposes the stationary tower as a blade passes.

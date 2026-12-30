@@ -52,6 +52,7 @@ const std::vector<PanelMove>& picture_panels() { return s_moves; }
 static int s_pw, s_ph;
 static uint32_t s_pno;
 static bool s_pmap, s_reset;
+static double s_hold; // since when the atlas starts over: what is shown still has its old places, so its new pictures wait for the next scene
 static std::vector<SprUpload> s_up;
 static std::vector<std::pair<int, Shape>> s_newshapes;
 bool g_map_shown;
@@ -68,6 +69,7 @@ bool scene_picture(uint32_t& no, int& w, int& h, bool& map, void (*take)(const u
 void scene_uploads(std::vector<SprUpload>& out, std::vector<std::pair<int, Shape>>& shapes, bool& reset)
 {
 	std::lock_guard<std::mutex> l(s_mx);
+	if (reset = false; s_hold && now() - s_hold < 1) return;
 	out.swap(s_up), shapes.swap(s_newshapes), reset = s_reset;
 	s_up.clear(), s_newshapes.clear(), s_reset = false;
 }
@@ -170,7 +172,7 @@ static void place(int w, int h, Img& m)
 	if (try_place(w, h, m)) return;
 	logf("sprite atlas full (%u pictures): starting over", (unsigned)s_masks.size());
 	s_img.clear(), s_masks.clear(), s_sx = s_sy = s_sh = s_sl = 0, g_atlas_gen++;
-	{ std::lock_guard<std::mutex> l(s_mx); s_up.clear(), s_reset = true; }
+	{ std::lock_guard<std::mutex> l(s_mx); s_up.clear(), s_reset = true, s_hold = now(); }
 	try_place(w, h, m);
 }
 static uint64_t name_key(const Def* d)
@@ -195,6 +197,14 @@ static bool glowing(const Type& t) // fires, portals, wells, lava, and the creat
 }
 static bool lamps(int type) { return type == 98 || type == 17 || type == 20 || type == 53 || type == 95 || type == 87 || type == 88 || type == 89 || type == 90 || type == 100 || type == 47; } // someone lives there: lit windows after dark
 // Low ground-level props/decals that some map templates leave with flat == 0; force them flat so they never clip in front of heroes.
+// What lies flat is drawn after the rivers and roads; but WoG draws all of it before them, and HotA the special grounds (cursed
+// ground, magic plains, its sands and ices, clover fields ..).
+static bool under_roads(const Type& t)
+{
+	if (!t.flat) return false;
+	if (*(int*)0x40f45b + 0x40f45f == 0x4123d0) return true; // (the painter's first call after the ground)
+	return GetModuleHandleA("HotA.dll") && (t.type == 21 || t.type == 46 || t.type == 141 || (t.type >= 222 && t.type <= 231));
+}
 static bool is_ground_decal(const Type& t)
 {
 	if (t.visit[0] || t.visit[1]) return false;
@@ -595,7 +605,7 @@ static void __fastcall h_tile(const Def* d, int, int f, int sx, int sy, int w, i
 }
 static const Def* ask_tile(const char* adv, int x, int y, int z, int& f)
 {
-	static const bool ok = at<uint8_t>(0x40f404) == 0xe8 && at<uint32_t>(0x40f3fb) == 0x03575051 && (o_tile = (tile_t)hook_over(0x47b870, h_tile));
+	static const bool ok = at<uint8_t>(0x40f404) == 0xe8 && at<uint32_t>(0x40f3fb) == 0x03575051 && hook_over(0x47b870, h_tile, o_tile);
 	if (!ok) { LOGONCE("the ground can't be asked for"); return nullptr; }
 	s_tile = nullptr, s_tile_no = -2;
 	((void(__thiscall*)(const char*, int, int, int, int, int))(0x40f409 + at<int>(0x40f405)))(adv, x, y, z, 5, 5);
@@ -737,32 +747,61 @@ static bool operator<(const Key& a, const Key& b)
 }
 // By rows, but where things share a tile as the game paints them: it goes by where each column of them touches the ground,
 // so a row of trees can stand before the mountain whose foot is on the same row. (Where two are entwined: as on most tiles.)
-static void painted_order(std::vector<Key>& o, std::vector<uint32_t>& over) // over: lower one | upper one << 16
+// In our view a picture reaches further north than its tiles, over things the game never compares it with: those stay in the
+// order of their rows, unless that breaks one of the game's own.
+static void painted_order(std::vector<Key>& o, std::vector<uint32_t>& over, const std::vector<Spr>& l, float reach) // over: lower one | upper one << 16; reach: px of the ground a px of height hides
 {
 	std::sort(o.begin(), o.end()), std::sort(over.begin(), over.end());
 	const int n = (int)o.size();
+	struct Rule { int a, b; bool ours, gone; }; // a before b
+	std::vector<Rule> rules;
 	std::vector<int> rank(n), waits(n);
 	std::vector<char> done(n);
-	std::vector<std::pair<int, int>> next;
 	for (int r = 0; r < n; r++) rank[o[r].i] = r;
 	for (auto q = over.begin(), e = q; q != over.end(); q = e) {
 		e = std::upper_bound(q, over.end(), *q);
 		const auto back = std::equal_range(over.begin(), over.end(), *q >> 16 | *q << 16);
 		const int a = rank[*q & 0xffff], b = rank[*q >> 16], more = int(e - q) - int(back.second - back.first);
-		if (more > 0 || (!more && a < b)) next.push_back({ a, b }), waits[b]++;
+		if (more > 0 || (!more && a < b)) rules.push_back({ a, b });
 	}
-	std::sort(next.begin(), next.end());
+	for (int b = 0; b < n; b++) {
+		const Spr& s = l[o[b].i];
+		if (o[b].flat || o[b].i >= 0x10000) continue;
+		const float top = s.y - (s.oy + s.h) * reach, x0 = s.x + s.ox, x1 = x0 + s.w;
+		for (int a = b - 1; a >= 0 && !o[a].flat && l[o[a].i].y > top; a--) {
+			const Spr& q = l[o[a].i];
+			if (q.x + q.ox >= x1 || q.x + q.ox + q.w <= x0 || q.y - q.oy * reach <= top || o[a].i >= 0x10000) continue;
+			if (!std::binary_search(over.begin(), over.end(), o[a].i | o[b].i << 16) && !std::binary_search(over.begin(), over.end(), o[b].i | o[a].i << 16)) rules.push_back({ a, b, true });
+		}
+	}
+	std::vector<std::vector<int>> after(n), before(n);
+	for (int i = 0; i < (int)rules.size(); i++) after[rules[i].a].push_back(i), before[rules[i].b].push_back(i), waits[rules[i].b]++;
 	std::priority_queue<int, std::vector<int>, std::greater<int>> free_;
+	auto drop = [&](Rule& q) { if (!q.gone) { q.gone = true; if (!--waits[q.b]) free_.push(q.b); } };
 	for (int r = 0; r < n; r++) if (!waits[r]) free_.push(r);
 	std::vector<Key> out;
 	out.reserve(n);
 	for (int first = 0; (int)out.size() < n;) {
+		if (!free_.empty()) {
+			const int r = free_.top();
+			free_.pop(), done[r] = 1, out.push_back(o[r]);
+			for (int i : after[r]) drop(rules[i]);
+			continue;
+		}
+		// Nothing is free: a ring of them. Back from the first one left until one comes again; then one rule in that ring goes: ours, the
+		// one between the farthest two, or else the game's that is most against the rows.
 		while (done[first]) first++;
-		int r = first; // (nothing is free: a ring of them, cut at the first)
-		if (!free_.empty()) r = free_.top(), free_.pop();
-		if (done[r]) continue;
-		done[r] = 1, out.push_back(o[r]);
-		for (auto q = std::lower_bound(next.begin(), next.end(), std::make_pair(r, 0)); q != next.end() && q->first == r; ++q) if (!--waits[q->second]) free_.push(q->second);
+		std::vector<int> way, was(n, -1);
+		int r = first;
+		while (was[r] < 0) {
+			was[r] = (int)way.size();
+			for (int i : before[r]) if (!rules[i].gone) { way.push_back(i); break; }
+			r = rules[way.back()].a;
+		}
+		int worst = way[was[r]];
+		auto cost = [&](const Rule& q) { return q.ours ? 1 << 20 | (q.b - q.a) : q.a - q.b; };
+		for (size_t k = was[r]; k < way.size(); k++) if (cost(rules[way[k]]) > cost(rules[worst])) worst = way[k];
+		drop(rules[worst]);
 	}
 	o.swap(out);
 }
@@ -924,7 +963,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const size_t from = list.size();
 				const bool flat = ty.flat != 0 || is_ground_decal(ty);
 				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 }, nullptr, n);
-				if (list.size() > from) slot[i] = (uint32_t)from;
+				if (list.size() > from) slot[i] = (uint32_t)from, list[from].under = under_roads(ty);
 				after();
 			}
 			if ((t.what == 0x22 || t.what == 8) && t.flags & 0x10 && t.setup != -1) {
@@ -983,7 +1022,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				if (!order[hs].flat && hs != n) over.push_back(n | hs << 16);
 		}
 	}
-	painted_order(order, over);
+	painted_order(order, over, list, std::max(thing_height() / sinf(cam.pitch), 1.f));
 	w->spr.reserve(list.size() + 64);
 	for (const Key& k : order) w->spr.push_back(list[k.i]), (k.flat ? w->flats : w->stands)++;
 	if (*(int*)(adv + 0x4c)) {
@@ -1147,7 +1186,9 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 	check_map(adv);
 	X += g_view_shift.x, Y += g_view_shift.y;
 	stride(adv);
+	const int gen = g_atlas_gen;
 	auto w = gather(adv, X, Y, Z);
+	if (gen != g_atlas_gen) w = gather(adv, X, Y, Z); // (the atlas started over halfway: what came first has lost its places)
 	w->tags = tags(adv, X, Y, *w);
 	const char* s = SCREEN;
 	const int sw = *(int*)(s + 0x24), sh = *(int*)(s + 0x28), pitch = *(int*)(s + 0x2c);
@@ -1157,7 +1198,7 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 		std::fill(p + std::max(w->rx, 0), p + std::min(w->rx + w->rw, sw), KEY);
 	}
 	((void(__fastcall*)(char*))0x40f250)(adv); // the corners of the map's frame
-	{ std::lock_guard<std::mutex> l(s_mx); s_world = w; }
+	scene_publish(w);
 	if (g_test) { static double sum; static int n; if (sum += now() - t0, ++n == 100) logf("100 drawings of the map: %.2f ms each", sum * 10), sum = n = 0; }
 	tick();
 	char* dlg = *(char**)(adv + 0x44);
@@ -1166,7 +1207,7 @@ static void __fastcall h_draw(char* adv, int, int X, int Y, int Z, int forced, i
 	if (panel & 255) ((void(__thiscall*)(char*, int, int, int))0x415d40)(adv, 0, 1, 1);
 }
 
-void scene_publish(std::shared_ptr<World> w) { std::lock_guard<std::mutex> l(s_mx); s_world = std::move(w); }
+void scene_publish(std::shared_ptr<World> w) { std::lock_guard<std::mutex> l(s_mx); s_world = std::move(w), s_hold = 0; }
 // A town popup may be blitted before it joins the dialog stack. Coalesce
 // blits during opening and composite the latest on the next message turn.
 // A tavern animation can produce several blits before the hero card arrives.
@@ -1262,7 +1303,7 @@ void lettering_init();
 bool record_init()
 {
 	era_init();
-	if (!known() || !(o_draw = (draw_t)hook_over(0x40f350, h_draw))) { logf("this isn't the game I know (HD Mod with HotA 1.8.1, WoG with ERA or Complete): its own picture stays"); return false; } // (over HD Mod's painter)
+	if (!known() || !hook_over(0x40f350, h_draw, o_draw)) { logf("this isn't the game I know (HD Mod with HotA 1.8.1, WoG with ERA or Complete): its own picture stays"); return false; } // (over HD Mod's painter)
 	logf("map painter: %p, was %p", h_draw, o_draw);
 	lettering_init();
 	battle_init();

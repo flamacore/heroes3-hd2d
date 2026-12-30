@@ -27,7 +27,7 @@ static GLuint p_compose, p_height, p_ground, p_gshadow, p_sea, p_card, p_cshadow
 	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke, p_fogs;
 static GLuint s_vao, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
 static size_t s_inst_size;
-static GLuint t_hgt[2], t_shore[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
+static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
@@ -413,13 +413,14 @@ void hd_upload(const World& f)
 	bool fresh = false;
 	if (m.id != s_map) {
 		s_map = m.id, s_mapw = m.w, s_maph = m.h, fresh = true;
-		glDeleteTextures(2, t_hgt), glDeleteTextures(2, t_shore), glDeleteTextures(1, &t_cell), glDeleteTextures(1, &t_tiles), glDeleteTextures(1, &t_fog);
-		t_hgt[1] = t_shore[1] = 0;
+		glDeleteTextures(2, t_hgt), glDeleteTextures(2, t_shore), glDeleteTextures(2, t_flow), glDeleteTextures(1, &t_cell), glDeleteTextures(1, &t_tiles), glDeleteTextures(1, &t_fog);
+		t_hgt[1] = t_shore[1] = t_flow[0] = t_flow[1] = 0;
 		for (int l = 0; l < m.levels; l++) {
 			const Land& d = m.land[l];
 			t_hgt[l] = map_texture(GL_R32F, d.w, d.h, GL_LINEAR), t_shore[l] = map_texture(GL_R32F, d.sw, d.sh, GL_LINEAR);
 			glTextureSubImage2D(t_hgt[l], 0, 0, 0, d.w, d.h, GL_RED, GL_FLOAT, d.z.data());
 			glTextureSubImage2D(t_shore[l], 0, 0, 0, d.sw, d.sh, GL_RED, GL_FLOAT, d.shore.data());
+			if (!d.flow.empty()) t_flow[l] = map_texture(GL_RG8_SNORM, d.sw, d.sh, GL_LINEAR), glTextureSubImage2D(t_flow[l], 0, 0, 0, d.sw, d.sh, GL_RG, GL_BYTE, d.flow.data());
 		}
 		t_cell = map_texture(GL_RGBA16UI, m.w, m.h * m.levels, GL_NEAREST);
 		glTextureSubImage2D(t_cell, 0, 0, 0, m.w, m.h * m.levels, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, m.cell.data());
@@ -471,12 +472,16 @@ static Relief relief_of(const World& f) // the player's values: the map's or the
 	return f.battle ? Relief{ c.field_3d, c.field_depth, c.field_light, c.field_shadow, c.field_hollows, c.field_bumps, c.field_own }
 		: Relief{ c.ground_3d, c.ground_depth, c.ground_light, c.ground_shadow, c.ground_hollows, c.ground_bumps, c.ground_own };
 }
+static void drop_relief() // (the names go to 0: the driver hands them out again, and a second delete would take somebody else's)
+{
+	glDeleteFramebuffers(1, &s_comp.high_fbo), glDeleteTextures(1, &s_comp.high), s_comp.high_fbo = s_comp.high = 0;
+}
 static void raise(const World& f) // the ground's relief, from its picture
 {
 	const Relief r = relief_of(f);
 	const int up = cfg.ground_quality > 0 && s_comp.w * s_comp.h < 3000000 ? 2 : 1;
 	if (!r.on || (s_comp.raised && s_comp.bumps == r.bumps && s_comp.own == r.own && s_comp.want == up)) return;
-	if (s_comp.want != up) glDeleteFramebuffers(1, &s_comp.high_fbo), glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
+	if (s_comp.want != up) drop_relief();
 	s_comp.raised = true, s_comp.bumps = r.bumps, s_comp.own = r.own, s_comp.want = up;
 	if (!s_comp.high) for (s_comp.up = up; s_comp.up; s_comp.up--) { // (0: no room for it)
 		s_comp.high = map_texture(GL_R16, s_comp.w * s_comp.up, s_comp.h * s_comp.up, GL_LINEAR, 7);
@@ -505,7 +510,7 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 	if (w > s_comp.w || h > s_comp.h) {
 		s_comp.w = std::max(w, s_comp.w), s_comp.h = std::max(h, s_comp.h);
 		glDeleteTextures(2, s_comp.tex), glDeleteTextures(1, &s_comp.tags), s_comp.tags = 0;
-		glDeleteFramebuffers(1, &s_comp.high_fbo), glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
+		drop_relief();
 		const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
 		for (int i = 0; i < 2; i++) {
 			s_comp.tex[i] = map_texture(GL_RGBA8, s_comp.w, s_comp.h, GL_LINEAR, 7);
@@ -561,7 +566,7 @@ static void scene_uniforms(GLuint p, int w, int h, float jx, float jy, float tim
 	glUniform4f(L(p, "u_lev"), (float)s_mapw, (float)s_maph, (float)s_level, cfg.detail);
 	glUniform1f(L(p, "u_tall"), thing_height());
 	glUniform1f(L(p, "u_crisp"), cfg.sharpen * 1.6f);
-	glBindTextureUnit(0, t_hgt[s_level]), glBindTextureUnit(1, s_comp.tex[0]), glBindTextureUnit(2, s_comp.tex[1]), glBindTextureUnit(3, t_cell), glBindTextureUnit(6, t_shore[s_level]);
+	glBindTextureUnit(0, t_hgt[s_level]), glBindTextureUnit(1, s_comp.tex[0]), glBindTextureUnit(2, s_comp.tex[1]), glBindTextureUnit(3, t_cell), glBindTextureUnit(6, t_shore[s_level]), glBindTextureUnit(7, t_flow[s_level]);
 }
 static void set_common(GLuint p, int vw, int vh, int tw, int th)
 {
@@ -716,7 +721,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		}
 		const bool shaped = s.shape < MAX_SHAPES;
 		const float W = shaped ? s_shapes[s.shape].w : 32, H = shaped ? s_shapes[s.shape].h : 32;
-		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)s.fx, fresh },
+		in[i] = { { X, Y, (float)s.ox, (float)s.oy }, { (float)s.w, (float)s.h, W, H }, { (float)s.u, (float)s.v, (float)s.layer, shaped ? (float)s.shape : -1.f }, { mx, my, (float)(s.fx | s.under << 8), fresh },
 			{ AX, AY, s.scale ? s.scale : 1.f, s.turn }, { (s.line & 255) / 255.f, (s.line >> 8 & 255) / 255.f, (s.line >> 16 & 255) / 255.f, (s.line >> 24) / 255.f } };
 		if (s.baseLayer) {
             auto& base = in[i].base;
