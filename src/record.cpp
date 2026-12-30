@@ -236,9 +236,15 @@ static uint32_t river(uint32_t c) // the purple of mouths and lakes: as our rive
 	const int r = c & 255, g = c >> 8 & 255, b = c >> 16 & 255, l = r + g + b;
 	return b > r * 5 / 4 && b > g * 5 / 4 ? 0xff000000 | std::min(l * 112 / 380, 255) << 16 | std::min(l * 86 / 380, 255) << 8 | l * 50 / 380 : c;
 }
+// The game's sea is dark. A mod's may be bright blue (The Succession Wars), and so is the water it paints around what floats there:
+// in our sea that is a blue plate, so it stays away.
+static bool s_bluesea;
+static constexpr bool seablue(uint32_t c) { return (c >> 16 & 255) >= 100 && (c >> 16 & 255) >= (c & 255) * 2 && (c >> 16 & 255) * 2 >= (c >> 8 & 255) * 3; }
+static_assert(seablue(0xffb44000) && seablue(0xffff4949) && !seablue(0xff532f13) && !seablue(0xff674727) && !seablue(0xffcfab8b)); // that mod's sea; the game's
+static bool afloat(int type) { return type == 11 || type == 13 || type == 29 || type == 52 || type == 59 || type == 82 || type == 85 || type == 86 || type == 92 || type == 147 || type == 161; } // buoy, mapmaker, flotsam, mermaids, bottle, chest, wreck, survivor, sirens, rocks, reefs
 static const uint32_t FLAG[9] = { 0xff0000ff, 0xffff5231, 0xff52739c, 0xff299442, 0xff0084ff, 0xffa5298c, 0xffa59c08, 0xff8c7bc6, 0xff848484 }; // ABGR; the last: nobody's
 
-// flag: whose colour the flag pixels get, -2: they are nothing; -3: and the water painted around it is foam (rocks in the sea); -4: and its water is a river's
+// flag: whose colour the flag pixels get, -2: they are nothing; -3: and the water painted around it is foam (rocks in the sea); -4: and its water is a river's; -5: and its water is left out
 static int vent_of(const Def* d) // 1 + which of VENTS; 0: no volcano, or with the smoke it was painted with
 {
 	if (cfg.volcano <= 0) return 0;
@@ -304,7 +310,14 @@ static const Img* image(const Def* d, int g, int f, int flag, bool mapStack = fa
 	std::vector<uint32_t> col;
 	if (!pixels(d, g, f, px, &col)) { LOGONCE("sprite %.12s %d %d can't be read", d->name, g, f); return &(s_img[k] = m); }
 	if (vent) for (int y = 0; y < q->h && q->y + y < VENTS[vent - 1].cut; y++) std::fill_n(px.begin() + (size_t)y * q->w, q->w, (uint8_t)0);
+	int foot = 0; // the lowest row with the water, so what's left stands in ours, not above it
+	if (flag == -5) {
+		size_t all = 0, sea = 0;
+		for (size_t i = 0; i < px.size(); i++) if (px[i] > 7) all++, sea += seablue(colour(d, px[i])), foot = int(i / q->w);
+		if (sea * 8 > all * 7) flag = -4; // (a reef that is but a shade in the water)
+	}
 	auto solid = [&](uint8_t p) { // 0..7: nothing, shadows (ours are real) and the flag by their bright colours; many pictures have dark colours of their own there
+		if (flag == -5 && seablue(colour(d, p))) return false;
 		if (p > 7) return true;
 		return p && (!bright(d, p) || (p == 5 && flag >= -1));
 	};
@@ -322,7 +335,7 @@ static const Img* image(const Def* d, int g, int f, int flag, bool mapStack = fa
 		for (int x = 0; x < q->w; x++)
 			if (solid(px[(size_t)y * q->w + x])) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
 	if (x1 < 0) return &(s_img[k] = m);
-	m.w = x1 - x0 + 1, m.h = y1 - y0 + 1, m.ox = q->x + x0, m.oy = q->H - (q->y + y1 + 1);
+	m.w = x1 - x0 + 1, m.h = y1 - y0 + 1, m.ox = q->x + x0, m.oy = q->H - (q->y + std::max(y1, foot) + 1);
 	place(m.w + 2, m.h + 2, m);
 	SprUpload up{ m.u, m.v, uint16_t(m.w + 2), uint16_t(m.h + 2), m.layer, std::vector<uint32_t>((size_t)(m.w + 2) * (m.h + 2)) };
 	m.u++, m.v++;
@@ -505,7 +518,10 @@ static void find_tables(const char* adv) // where this version keeps them: by th
 		logf("no table with %s", name), at_ = 0;
 	};
 	look("dirttl.def", s_terrain), GetModuleHandleA("HotA.dll") ? look("ah00_.def", s_heroes) : void(s_heroes = 0), look("ab01_.def", s_boats), look("abm01_.def", s_foam), look("abf01l.def", s_boatflags);
-	logf("sprite tables: ground %x, heroes %x, boats %x %x %x", s_terrain, s_heroes, s_boats, s_foam, s_boatflags);
+	int sea[3] = {};
+	if (const Def* d = s_terrain ? *(Def**)(adv + s_terrain + T_WATER * 4) : nullptr; is_def(d)) for (int i = 229; i <= 240; i++) for (int k = 0; k < 3; k++) sea[k] += colour(d, i) >> 8 * k & 255;
+	s_bluesea = seablue(sea[0] / 12 | sea[1] / 12 << 8 | sea[2] / 12 << 16);
+	logf("sprite tables: ground %x, heroes %x, boats %x %x %x; sea %d %d %d", s_terrain, s_heroes, s_boats, s_foam, s_boatflags, sea[0] / 12, sea[1] / 12, sea[2] / 12);
 }
 
 // HotA's airships: boats of kind 100 and up, whose sprites it keeps in a place of its own. So by their names, as the map's are
@@ -947,7 +963,8 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const Type& ty = types[o.type];
 				const Def* d = defs[o.type];
 				if (!is_def(d) || (ty.type == 143 && !mouth(d).empty())) continue; // (that's in the ground)
-				int flag = (ty.type == 147 || ty.type == 161) && tiles[(size_t)o.y * map.w + o.x].land == T_WATER ? -3 : ty.type == 143 || ty.type == 126 || (ty.type >= 109 && ty.type <= 111) ? -4 : -2; // (mouth, lake, water wheel, watering hole, whirlpool)
+				const bool sea = tiles[(size_t)o.y * map.w + o.x].land == T_WATER;
+				int flag = sea && s_bluesea && afloat(ty.type) ? -5 : sea && (ty.type == 147 || ty.type == 161) ? -3 : ty.type == 143 || ty.type == 126 || (ty.type >= 109 && ty.type <= 111) ? -4 : -2; // (mouth, lake, water wheel, watering hole, whirlpool)
 				switch (ty.type) {
 				case 0x11: case 0x14: case 0x21: case 0x2a: case 0x35: case 0x4d: case 0x57: case 0x62: {
 					int ex = -1, ey = -1;
