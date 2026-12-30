@@ -146,7 +146,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | Ground and water | `ground_light` | 1.32 | 0 to 6 | Relief. How strongly the sun and the fires shape the bumps |
 | Ground and water | `ground_shadow` | 1.86 | 0 to 4 | Shadows of the bumps |
 | Ground and water | `ground_hollows` | 0.34 | 0 to 5 | Dark hollows. Darker between the bumps, brighter on top |
-| Ground and water | `cave_rock` | 1 | 0 to 3 | Cave rock. How bright the solid rock between the caves is. 0: black, as in the original game |
+| Ground and water | `cave_rock` | 0.45 | 0 to 3 | Cave rock. How bright the solid rock between the caves is. 0: black, as in the original game |
 | Ground and water | `ground_bumps` | 3.08 | 0.25 to 8 | Size of the bumps. Small: sharp and gritty. Large: soft and broad |
 | Ground and water | `ground_own` | 0.56 | 0 to 4 | Stones, ripples, cracks. What the artists had no pixels for, by the kind of ground. 0: only what they painted |
 | Ground and water | `ground_quality` | 2 | 0 low, 1 medium, 2 high, 3 ultra | Relief quality. On the map and in battles; lower is faster |

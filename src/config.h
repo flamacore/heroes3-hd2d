@@ -31,7 +31,7 @@ struct Config {
 	float sharpen = 0.27f;
 	float detail = 1.71f;      // fine structure added to the ground
 	int ground_3d = 1;        // the ground has a relief (relief.h)
-	float cave_rock = 1;      // how bright the top of a cave's solid rock is; 0: black, as in the game
+	float cave_rock = .45f;      // how bright the top of a cave's solid rock is; 0: black, as in the game
 	float ground_depth = 21, ground_light = 1.32f, ground_shadow = 1.86f, ground_hollows = .34f, ground_bumps = 3.08f, ground_own = .56f;
 	int field_3d = 1;         // the same for battlefields, which one sees from lower down
 	float field_depth = 6, field_light = .9f, field_shadow = .8f, field_hollows = .8f, field_bumps = 1.2f, field_own = .8f;
