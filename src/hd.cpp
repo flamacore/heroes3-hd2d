@@ -673,14 +673,15 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	static const struct { float az, el, power; } SUN[12] = { { 226, 44, 1 }, { 214, 54, 1 }, { 214, 40, 1 }, { 338, 17, .75f }, { 222, 52, .8f }, { 200, 62, .40f }, { 218, 42, 1 }, { 214, 58, 1 }, { 222, 44, 1 }, { 352, 16, 1 }, { 138, 46, 1 }, { 24, 40, .8f } }; // where each town's painter had it
 	const float dusk = town && !under && town->type != 11 ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
 	const auto& own = SUN[town ? town->type : 0];
-	auto deep = [&](float v) { return under ? powf(v, h.underground) : 1.f; }; // what the depth leaves of a light
+	const float below = std::max(powf(.45f, h.underground) - .0304f * h.underground, 0.f), sunlight = under ? std::min(h.sun, std::max(h.sun, 1.f) * below) : h.sun; // the depth takes light away, but it never gets darker than a day that is dark already (3: none is left)
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
 	const V3 sunw = { sinf(az) * cosf(el), -cosf(az) * cosf(el), sinf(el) }, sun = dir_view(sunw);
-	const float shine = h.sun * (1 - .62f * dusk) * (town ? own.power : 1.f), power = shine * deep(.45f), warm = std::max(d4, 0.f), cool = std::max(-d4, 0.f);
-	const float day_ = std::min(h.sun * (1 - .62f * dusk), 1.f), sky = (town ? std::max(h.sky, 0.f) * .5f + .5f : std::max(h.sky, 0.f)) * (.32f + .68f * day_), share = std::max(.62f, h.shadow_strength), all = sky * (1 - share) + day_ * share, night = std::max(std::clamp(1 - all * deep(.45f) * 1.4f, 0.f, 1.f), .8f * dusk);
-	const V3 sunc = under ? V3{ deep(.70f), deep(.82f), 1.f } : V3{ 1.f, .95f - .17f * warm - .05f * cool, .86f - .36f * warm - .04f * cool };
-	V3 ambient = under ? V3{ deep(.74f), deep(.78f), deep(.92f) } : V3{ 1.f + .05f * warm, 1.f - .04f * warm - .02f * cool, 1.f - .14f * warm + .03f * cool };
-	ambient = { ambient.x * (1 - .42f * (1 - day_)), ambient.y * (1 - .22f * (1 - day_)), ambient.z * (1 + .2f * (1 - day_)) }; // the moon's
+	const float power = sunlight * (1 - .62f * dusk) * (town ? own.power : 1.f), warm = std::max(d4, 0.f), cool = std::max(-d4, 0.f);
+	const float day_ = std::min(sunlight * (1 - .62f * dusk), 1.f), sky = (town ? std::max(h.sky, 0.f) * .5f + .5f : std::max(h.sky, 0.f)) * (.32f + .68f * day_), share = std::max(.62f, h.shadow_strength), all = sky * (1 - share) + day_ * share, night = std::max(std::clamp(1 - all * 1.4f, 0.f, 1.f), .8f * dusk);
+	const V3 sunc = under ? V3{ 1.f, 1.f, 1.f } : V3{ 1.f, .95f - .17f * warm - .05f * cool, .86f - .36f * warm - .04f * cool };
+	V3 ambient = under ? V3{ 1.f, 1.f, 1.f } : V3{ 1.f + .05f * warm, 1.f - .04f * warm - .02f * cool, 1.f - .14f * warm + .03f * cool };
+	if (under) ambient = ambient * (1 - .23f * (1 - day_)); // as dark as there, but no moon
+	else ambient = { ambient.x * (1 - .42f * (1 - day_)), ambient.y * (1 - .22f * (1 - day_)), ambient.z * (1 + .2f * (1 - day_)) }; // the moon's
 
 	// the sprites at this moment
 	match(a, b);
@@ -1188,7 +1189,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	set_common(p_smoke, sw, sh, mw, mh);
 	glUniform3f(L(p_smoke, "u_part"), shx, shy, (float)part);
 	tex(p_smoke, 0, "u_depth", depth), tex(p_smoke, 1, "u_fog", t_fogs.tex[0]), tex(p_smoke, 2, "u_noise", t_noise), tex(p_smoke, 3, "u_vol", t_vol);
-	glUniform4f(L(p_smoke, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * deep(.45f), (float)drift, (float)(fno % 64));
+	glUniform4f(L(p_smoke, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light, (float)drift, (float)(fno % 64));
 	glUniform4f(L(p_smoke, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y), glUniform4f(L(p_smoke, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
 	glUniform4f(L(p_smoke, "u_sunw"), sunw.x, sunw.y, sunw.z, power), glUniform3f(L(p_smoke, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_smoke, "u_ambient"), ambient.x, ambient.y, ambient.z);
 	glUniform1f(L(p_smoke, "u_all"), all), glUniform1f(L(p_smoke, "u_flat"), thing_height() / s_eye.c), glUniform1f(L(p_smoke, "u_time"), time);
@@ -1234,13 +1235,13 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const V3 up = dir_view({ 0, 0, 1 });
 	glUniform3f(L(p_light, "u_up"), up.x, up.y, up.z);
 	glUniform3f(L(p_light, "u_skyh"), skyh.x, skyh.y, skyh.z), glUniform3f(L(p_light, "u_skyz"), skyz.x, skyz.y, skyz.z), glUniform3f(L(p_light, "u_tint"), .10f, .34f, .42f);
-	if (fight || town) { const float k = deep(.4f); glUniform3f(L(p_light, "u_hazecol"), sk1.x * k, sk1.y * k, sk1.z * k); }
+	if (fight || town) glUniform3f(L(p_light, "u_hazecol"), sk1.x, sk1.y, sk1.z);
 	else glUniform3f(L(p_light, "u_hazecol"), .60f + .22f * warm, .68f - .04f * warm, .74f - .18f * warm);
 	glUniform4f(L(p_light, "u_eye"), s_eye.e.x, s_eye.e.y, s_eye.e.z, s_eye.y);
 	glUniform4f(L(p_light, "u_pitch"), s_eye.s, s_eye.c, (float)s_mapw, (float)s_maph);
 	glUniform1i(L(p_light, "u_border"), h.map_border);
 	glUniform4f(L(p_light, "u_stars"), h.star_density, h.star_brightness, h.star_twinkle, h.star_motion);
-	glUniform4f(L(p_light, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light * deep(.45f), time, thing_height() / s_eye.c);
+	glUniform4f(L(p_light, "u_cloud"), h.fog_smoke == 1 ? h.cloud_height : h.fog_smoke == 2 && !fight && !town ? -2.f : -1.f, h.cloud_light, time, thing_height() / s_eye.c);
 	lights_to(p_light);
 	fs_pass();
 	glBindSampler(5, 0);

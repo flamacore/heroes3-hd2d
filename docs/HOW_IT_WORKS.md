@@ -127,7 +127,7 @@ Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game fol
 | DLSS 5 | `nr_scale` | 69 | 33 to 100 | Model resolution % |
 | Light and shadow | `sun` | 1.27 | 0 to 2 | Sunlight. 0: night, only fires, magic and lamps give light |
 | Light and shadow | `sky` | 0.79 | 0 to 3 | Sky light. What the sun doesn't reach: lower for darker shadows, higher for a bright night |
-| Light and shadow | `underground` | 0.08 | 0 to 3 | Underground darkness. The map's second level and battles in caves. 0: as bright as above ground, 1: a dim cave, more: darker still, and fires, magic and lava stand out |
+| Light and shadow | `underground` | 0.08 | 0 to 3 | Underground darkness. The map's second level and battles in caves, never brighter than the sunlight. 0: as bright as above ground, 1: a dim cave, 3: only fires, magic and lamps give light |
 | Light and shadow | `sun_elevation` | 56 | 10 to 85 | Sun height |
 | Light and shadow | `sun_azimuth` | 177 | 0 to 360 | Sun direction. Clockwise from the top of the map |
 | Light and shadow | `shadows` | 2 | 0 off, 1 medium, 2 high | Sun shadows |

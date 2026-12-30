@@ -89,7 +89,7 @@ const Opt OPTS[] = {
 	H("Light and shadow"),
 	F(sun, "Sunlight", "0: night, only fires, magic and lamps give light", 0, 2),
 	F(sky, "Sky light", "What the sun doesn't reach: lower for darker shadows, higher for a bright night", 0, 3),
-	F(underground, "Underground darkness", "The map's second level and battles in caves. 0: as bright as above ground, 1: a dim cave, more: darker still, and fires, magic and lava stand out", 0, 3),
+	F(underground, "Underground darkness", "The map's second level and battles in caves, never brighter than the sunlight. 0: as bright as above ground, 1: a dim cave, 3: only fires, magic and lamps give light", 0, 3),
 	F(sun_elevation, "Sun height", nullptr, 10, 85),
 	F(sun_azimuth, "Sun direction", "Clockwise from the top of the map", 0, 360),
 	I(shadows, "Sun shadows", nullptr, 0, 2, "Off\0Medium\0High\0"),
