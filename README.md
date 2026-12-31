@@ -69,7 +69,7 @@ The biggest ones since the first release:
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
 - The camera is freer: your hero stays in the middle of the screen, even in the corner of the map, and you can look well past the map's edges.
-- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game.
+- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game, and HD Mod's marks for how far an enemy can move show in 3D as well.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss, and so does the mod _The Succession Wars_. _Wake of Gods_ has its own version in ERA's Mod Browser.
 - All twelve towns are closer to their paintings, their windows glow in the evening, and volcanoes send up thick, drifting smoke.

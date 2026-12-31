@@ -999,7 +999,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	if (fight) {
 		static float s[187][4];
 		for (int i = 0; i < 187; i++) for (int k = 0; k < 4; k++) {
-			const float to = k < 3 ? (float)(fight->hex[i] >> k & 1) : (float)fight->grid;
+			const int m = fight->hex[i];
+			const float far_ = m & 8 ? 1.f : m & 16 ? .4f : 0.f; // of the creature under the mouse; weaker: only if nobody stood in the way
+			const float to = k == 3 ? (float)fight->grid : k < 2 ? (float)(m >> k & 1) : m & 4 ? 1.f : m & 32 ? -far_ : far_;
 			s[i][k] = s_prev_valid ? s[i][k] + (to - s[i][k]) * (1 - expf(-dt * (to > s[i][k] ? 16 : 9))) : to;
 		}
 		glTextureSubImage2D(t_hexes, 0, 0, 0, 17, 11, GL_RGBA, GL_FLOAT, s);

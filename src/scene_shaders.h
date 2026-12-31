@@ -427,7 +427,7 @@ in vec3 v_w;
 in vec3 v_n;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
-layout(binding = 4) uniform sampler2D u_hexes; // 17 x 11: can be reached, under the mouse, marked, the grid
+layout(binding = 4) uniform sampler2D u_hexes; // 17 x 11: can be reached, under the mouse, marked (below 0: an enemy can go there), the grid
 void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 {
 	float best = -1e3;
@@ -454,7 +454,9 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 	c = mix(c, pale * (0.35 + 0.65 * dot(c, vec3(0.35))) * 1.25, line * 0.34 * u_fight.z);
 	c = mix(c, c * 1.10 + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);
 	c = mix(c, c * 1.18 + 0.02, s.g * in_), e += vec3(1.0, 0.93, 0.74) * in_ * (over * (0.9 * exp(-max(best, 0.0) / 1.3) + 0.42 * exp(-max(best, 0.0) / 7.0)) + s.g * 0.05);
-	e += vec3(0.35, 0.6, 1.0) * s.b * in_ * (0.06 + 0.4 * glow);
+	float foe = max(-s.b, 0.0), end = max(foe - max(-ns.b, 0.0), 0.0);
+	c = mix(c, c * vec3(1.0, 0.42, 0.34), foe * in_ * 0.5), e += vec3(1.0, 0.16, 0.08) * in_ * (foe * 0.02 + end * (0.6 * exp(-max(best, 0.0) / 1.3) + 0.2 * exp(-max(best, 0.0) / 6.0)));
+	e += vec3(0.35, 0.6, 1.0) * max(s.b, 0.0) * in_ * (0.06 + 0.4 * glow);
 }
 void main()
 {

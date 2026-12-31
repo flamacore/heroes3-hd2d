@@ -415,6 +415,46 @@ static int(__thiscall* o_over)(char*);
 static int __fastcall h_over(char* cm) { s_gone = true; return o_over(cm); }
 typedef void(__thiscall* redraw_t)(char*, int, int, int, int, int, int);
 static redraw_t o_redraw;
+
+// The reach of the creature under the mouse (Shift, Ctrl or HD Mod's HighlightOnHover): HD Mod asks the game for it while it
+// paints the field, once as it is and once as if nobody stood in the way, shades the game's picture with it and puts everything
+// back. So we listen where the game has found it, at the end of 0x493350's loop.
+static uint8_t s_reach[187]; // 8 can be reached, 16 if nobody stood in the way, 32 by the other side's creature
+static bool s_shading;
+static int s_asked;
+static void __cdecl reach_of(const char* st)
+{
+	const char* cm = CM;
+	const int side = *(int*)(cm + 0x132b8), n = *(int*)(cm + 0x132bc);
+	if (!s_shading || st == cm + 0x54cc + (side * 21 + n) * 0x548) return; // (whose turn it is: cm + 0x4c)
+	const uint8_t bit = (s_asked++ ? 16 : 8) | (*(int*)(st + 0xf4) != side ? 32 : 0);
+	for (int i = 0; i < 187; i++) if (cm[0x107 + i]) s_reach[i] |= bit;
+}
+static __declspec(naked) void h_reach()
+{
+	__asm {
+		cmp eax, 0bbh
+		jl more
+		pushad
+		push esi
+		call reach_of
+		add esp, 4
+		popad
+		cmp eax, 0bbh
+	more:
+		push 493491h
+		ret
+	}
+}
+typedef int(__thiscall* shade_t)(char*, int, int);
+static shade_t o_shade;
+static int __fastcall h_shade(char* cm, int, int all, int again)
+{
+	memset(s_reach, 0, sizeof s_reach), s_asked = 0, s_shading = true;
+	const int r = o_shade(cm, all, again);
+	s_shading = false;
+	return r;
+}
 static void origin() { const char* d = dialog(); s_x0 = *(int*)(d + 0x18), s_y0 = *(int*)(d + 0x1c); }
 static void __fastcall h_redraw(char* cm, int, int show, int measure, int changed, int ms, int ground, int wait)
 {
@@ -685,7 +725,7 @@ static void publish()
 	const char* cm = CM;
 	b->grid = at<int>(0x69880c) != 0;
 	const bool marks = cm[0x13d76] != 0;
-	for (int i = 0; i < 187; i++) b->hex[i] = (cm[0x4c + i] == 3 ? 1 : 0) | (marks && cm[0x1c4 + i * 0x70 + 0x10] & 2 ? 4 : 0);
+	for (int i = 0; i < 187; i++) b->hex[i] = (cm[0x4c + i] == 3 ? 1 : 0) | (marks && cm[0x1c4 + i * 0x70 + 0x10] & 2 ? 4 : 0) | s_reach[i];
 	for (const int *p = at<int*>(0x696a0c), *e = at<int*>(0x696a10); p && p < e && e - p <= 187; p++) if ((uint32_t)*p < 187) b->hex[*p] |= 2;
 	b->labels = s_labels;
 	for (Label& l : b->labels) l.x += m.ox, l.y += m.oy;
@@ -864,4 +904,8 @@ void battle_init()
 	over(0x43efe0, h_shoot, o_shoot), over(0x496590, h_spell, o_spell), over(0x493fc0, h_redraw, o_redraw);
 	over(0x5ff5e0, h_window, o_window), over(0x462e40, h_over, o_over);
 	s_ok = ok;
+	if (at<uint32_t>(0x49348c) != 0xbb3d || at<uint32_t>(0x493490) != 0x6d8c0f00 || at<uint8_t>(0x4939d3) != 0xe8) { logf("battles: how far an enemy can go isn't shown"); return; } // (the rest is)
+	o_shade = (shade_t)(0x4939d8 + at<int32_t>(0x4939d4)); // HD Mod's is there, around the game's
+	const int32_t rel = (int32_t)h_shade - 0x4939d8;
+	patch(0x4939d4, &rel, 4), hook(0x49348c, h_reach, 5);
 }

@@ -89,7 +89,7 @@ inline float ship_gap(int side, float y) { const float t = std::clamp((230 - y) 
 struct Siege { int ship = 0; int town = -1, gate = 3; uint8_t part[18] = {}; uint32_t flag = 0; }; // the walls of a town: which town's, the gate (3 shut, 2 opening, 1 open, 0 broken), its parts (0 destroyed, 1 damaged) in the game's order, whose
 struct Label { float x, y, hp; int n; uint32_t col; }; // the number of creatures: at this point of the ground
 struct Battle {
-	uint8_t hex[17 * 11] = {}; // 1 can be reached, 2 under the mouse, 4 marked by the game
+	uint8_t hex[17 * 11] = {}; // 1 can be reached, 2 under the mouse, 4 marked by the game; the creature under the mouse: battle.cpp's s_reach
 	bool grid = false;
 	std::vector<Label> labels;
 	Siege siege;

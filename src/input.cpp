@@ -63,6 +63,20 @@ static bool choosing()
 	const char* view = *(char**)(map + 0x50);
 	return item && *(char***)(d + 0x38) == item + 1 && *item && view && !memcmp(*item + 0x18, view + 0x18, 8);
 }
+static void in_battle(int& x, int& y) // a point of our picture, in the game's pixels: where the game has what's there
+{
+	const auto f = scene_latest();
+	if (!f || f->rw <= 0 || f->rh <= 0) return;
+	int a = x * f->rw / g_game_w, b = y * f->rh / g_game_h;
+	if (battle_mouse(a, b)) x = (a * g_game_w + f->rw / 2) / f->rw, y = (b * g_game_h + f->rh / 2) / f->rh;
+}
+// Where the mouse is right now: HD Mod asks in a battle when Shift or Ctrl goes down, for the creature whose reach it shows
+static void(__thiscall* o_where)(void*, int*, int*);
+static void __fastcall h_where(void* mouse, int, int* x, int* y)
+{
+	o_where(mouse, x, y);
+	if (g_battle_shown) in_battle(*x, *y);
+}
 static LPARAM chosen(LPARAM l)
 {
 	int x, y;
@@ -375,12 +389,10 @@ static LRESULT CALLBACK message(HWND h, UINT m, WPARAM w, LPARAM l)
 		}
 	}
 	if (g_battle_shown && mouse) {
+		int x = (short)LOWORD(l), y = (short)HIWORD(l);
 		const auto f = scene_latest();
-		if (f && f->rw > 0 && f->rh > 0) {
-			int x = (short)LOWORD(l) * f->rw / g_game_w, y = (short)HIWORD(l) * f->rh / g_game_h;
-			if (battle_drag(m, w, x, y)) return 0;
-			if (m != WM_MOUSEWHEEL && battle_mouse(x, y)) l = MAKELPARAM((x * g_game_w + f->rw / 2) / f->rw, (y * g_game_h + f->rh / 2) / f->rh);
-		}
+		if (f && battle_drag(m, w, x * f->rw / g_game_w, y * f->rh / g_game_h)) return 0;
+		if (m != WM_MOUSEWHEEL) in_battle(x, y), l = MAKELPARAM(x, y);
 	}
 	if (m == WM_MOUSEWHEEL && cfg.on && over_map(h, l, true)) { // over the map: zoom
 		cfg.zoom = std::clamp(cfg.zoom * powf(1.12f, (short)HIWORD(w) / 120.f), .6f, 3.f);
@@ -430,7 +442,7 @@ void input_init(bool known) // (the game's thread, with its window and the other
 	}
 	pointer_size();
 	if (!known) return;
-	if (!hook_over(0x50cea0, h_point, o_point)) logf("the mouse pointer is not the one I know");
+	if (!hook_over(0x50cea0, h_point, o_point) || !hook_over(0x50d700, h_where, o_where)) logf("the mouse pointer is not the one I know");
 	if (!hook_over(0x40e2c0, h_mouse, o_mouse) || !hook_over(0x40de10, h_mouse2, o_mouse2)) logf("the mouse functions are not the ones I know");
 	else if (at<uint32_t>(0x40a6b2) != 0xecbe83 || at<uint32_t>(0x40a6bb) != 0xf0be83 || !hook_over(0x40a530, h_info, o_info)) logf("a right click's windows stay where the game puts them");
 }
