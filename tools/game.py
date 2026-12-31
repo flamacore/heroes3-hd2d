@@ -20,7 +20,7 @@ time.sleep(1.2)
 p(at(648,82)); time.sleep(1); p(at(648,82)); time.sleep(1.3)
 for _ in range(4): # (Begin may come too early)
     p(at(496,555))
-    if wait('mouse',lambda r:r.startswith('tile') and all(abs(int(x))<300 for x in r[5:].split(',')[:2]),4): break
+    if wait('mouse',lambda r:r.startswith('tile') and all(abs(int(x))<300 for x in r[5:].split(',')[:2]) and not p('dialog').endswith('00000000'),4): break # (and the map's window is there: the mouse alone can say so in the menu)
 else: h3.shot(p,'stuck'); sys.exit('never got into the game: work/stuck.png'); 
 n=0; e=time.time()+12
 while n<5 and time.time()<e: # the letters at the start of a game
