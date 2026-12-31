@@ -753,7 +753,7 @@ static void check_map(const char* adv)
 }
 
 // ---------------------------------------------------------------- everything in sight
-struct Key { int flat, y, late, x; uint32_t i; };
+struct Key { int flat, y, late, x; uint32_t i; }; // flat: 2 below the rivers and roads, 1 above them, 0 it stands
 static bool operator<(const Key& a, const Key& b)
 {
 	if (a.flat != b.flat) return a.flat > b.flat;
@@ -972,11 +972,11 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 	for (int y = y0; y < y1; y++)
 		for (int x = x0; x < x1; x++) {
 			const Tile& t = tiles[(size_t)y * map.w + x];
-			uint32_t under = ~0u;
+			uint32_t under[3] = { ~0u, ~0u, ~0u };
 			for (const uint16_t* q = t.a; q && q < t.b; q += 2) {
 				const uint32_t i = *q;
 				if (i >= nobj) continue;
-				auto after = [&] { if (const uint32_t n = slot[i]; n != ~0u && !order[n].flat) { if (under != ~0u && under != n) over.push_back(under | n << 16); under = n; } };
+				auto after = [&] { if (const uint32_t n = slot[i]; n != ~0u && n < 0x10000) { uint32_t& u = under[order[n].flat]; if (u != ~0u && u != n) over.push_back(u | n << 16); u = n; } };
 				if (seen[i] == no) { after(); continue; }
 				seen[i] = no, slot[i] = ~0u;
 				const Obj& o = objs[i];
@@ -999,7 +999,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const int f = action ? *(int*)(adv + 0x220) + *(int*)(adv + 0x21c) * 2 : (int)((o.anim + counter) % n);
 				const size_t from = list.size();
 				const bool flat = ty.flat != 0 || is_ground_decal(ty);
-				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 }, nullptr, n);
+				put(d, 0, f, flag, &ty, (o.x + 1 - ty.w) * 32.f, (o.y + 1) * 32.f, (flat ? FX_FLAT : 0) | (glowing(ty) ? FX_GLOW : 0) | (lamps(ty.type) ? FX_LAMP : 0), ty.type, 0x20000 + i, { under_roads(ty) ? 2 : flat ? 1 : 0, o.y, ty.visit[0] || ty.visit[1] ? 1 : 0, o.x, 0 }, nullptr, n);
 				if (list.size() > from) slot[i] = (uint32_t)from, list[from].under = under_roads(ty);
 				after();
 			}

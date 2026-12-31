@@ -113,6 +113,19 @@ static void APIENTRY gl_debug(GLenum, GLenum type, GLuint, GLenum sev, GLsizei, 
 	if (sev != GL_DEBUG_SEVERITY_NOTIFICATION && type != GL_DEBUG_TYPE_PERFORMANCE && n++ < 40) logf("GL: %s", msg);
 }
 
+// Without this the window just stays white. (A laptop's second graphics card is the usual case: Windows gives an old game the slow one.)
+static bool too_old(const char* have, const char* card)
+{
+	logf("OpenGL 4.6 is not available: %s on %s", have, card);
+	char exe[MAX_PATH] = "", text[1024];
+	GetModuleFileNameA(nullptr, exe, MAX_PATH);
+	const char* name = strrchr(exe, '\\');
+	sprintf_s(text, "Heroes3D can't start: it needs OpenGL 4.6, and the graphics card in use has %s (%s).\n\n"
+		"Two graphics cards (most laptops): open Windows Settings > System > Display > Graphics, add %s and choose \"High performance\". In the NVIDIA Control Panel it is under \"Manage 3D settings\".\n\n"
+		"One graphics card: a newer driver may help. If not, this card is too old for Heroes3D, and the game needs it removed to show its own picture again.", have, card, name ? name + 1 : "the game");
+	MessageBoxA(nullptr, text, "Heroes3D", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+	return false;
+}
 static bool create_context()
 {
 	PIXELFORMATDESCRIPTOR pfd = { sizeof pfd, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32 };
@@ -120,15 +133,17 @@ static bool create_context()
 	if (!SetPixelFormat(s_dc, ChoosePixelFormat(s_dc, &pfd), &pfd)) logf("SetPixelFormat failed (%lu)", GetLastError());
 	HGLRC tmp = wglCreateContext(s_dc);
 	wglMakeCurrent(s_dc, tmp);
+	auto told = [](GLenum what) { const char* s = (const char*)glGetString(what); return std::string(s ? s : "none"); };
+	const std::string have = told(GL_VERSION), card = told(GL_RENDERER);
 	glewExperimental = GL_TRUE;
-	if (glewInit() != GLEW_OK) { logf("glewInit failed"); return false; }
+	if (glewInit() != GLEW_OK) return too_old(have.c_str(), card.c_str());
 	const bool dbg = getenv("H3HD_GLDEBUG") != nullptr;
 	int attr[] = { WGL_CONTEXT_MAJOR_VERSION_ARB, 4, WGL_CONTEXT_MINOR_VERSION_ARB, 6, WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
 		WGL_CONTEXT_FLAGS_ARB, dbg ? WGL_CONTEXT_DEBUG_BIT_ARB : 0, 0 };
-	s_ctx = wglCreateContextAttribsARB ? wglCreateContextAttribsARB(s_dc, nullptr, attr) : nullptr;
+	s_ctx = wglCreateContextAttribsARB && !(g_test && getenv("H3HD_OLDGL")) ? wglCreateContextAttribsARB(s_dc, nullptr, attr) : nullptr;
 	wglMakeCurrent(nullptr, nullptr);
 	wglDeleteContext(tmp);
-	if (!s_ctx) { logf("OpenGL 4.6 is not available"); return false; }
+	if (!s_ctx) return too_old(have.c_str(), card.c_str());
 	wglMakeCurrent(s_dc, s_ctx);
 	glewInit();
 	glGetError();

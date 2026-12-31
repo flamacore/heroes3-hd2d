@@ -1298,7 +1298,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glBindSampler(1, s_shadow_sampler);
 		glUniformMatrix4fv(L(p_shaft, "u_lmat"), 1, GL_FALSE, s_lview);
 		glUniform4f(L(p_shaft, "u_sun"), sun.x, sun.y, sun.z, h.shafts);
-		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, fight || town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
+		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
 		fs_pass();
 		glBindSampler(1, 0);
 		target(t_blur, aw, ah, { GL_RGBA16F });

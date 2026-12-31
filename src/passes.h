@@ -422,13 +422,20 @@ void main()
 		c = mix(c, u_hazecol * u_day.z, .34 * u_haze.w * low * smoothstep(.32,.77,fog));
 	}
 	float hidden = nothing ? 1.0 : u_cloud.x < 0.0 ? min(cloud(flat_), cloud(u_eye.xy + rel.xy * (u_eye.z / max(-rel.z, 1.0)))) : max(cloud(flat_), cloud(wp.xy)); // (black: no dark shapes over the land)
+	float there = nothing ? 0.0 : 1.0; // how much of the land is still in a battle's haze
 	if (u_sky0.w > 0.5) {
 		hidden = 0.0;
-		if (nothing) c = skyAt(normalize(rel)) * u_day.z;
+		vec3 air = skyAt(normalize(rel)) * u_day.z;
+		if (nothing) c = air;
 		else if (u_haze.w > 0.0) { // mist over the ground
 			vec3 d = normalize(rel);
 			float way = max(38.0 - wp.z, 0.0) / max(-d.z, 0.15), k = cloudNoise((wp.xy - d.xy * way * 0.5) * 5.0 + vec2(u_cloud.z * 26.0, 0.0), u_cloud.z);
 			c = mix(c, u_hazecol * u_day.z * 1.15, clamp((1.0 - exp(-way * 0.016 * u_haze.w)) * smoothstep(0.30, 0.72, k) * 1.25, 0.0, 0.8));
+		}
+		if (!nothing) { // the land ends in haze: 640 px of it, to the south, where the camera stands, 160, behind the mountains 250
+			vec2 in_ = min(wp.xy, 32.0 * u_pitch.zw - wp.xy) / vec2(640.0, wp.y > 16.0 * u_pitch.w ? 160.0 : 250.0);
+			there = smoothstep(0.1, 1.0, min(in_.x, in_.y) + (cloudNoise(wp.xy * 2.0 + vec2(u_cloud.z * 9.0, 0.0), u_cloud.z) - 0.5) * 0.5 * clamp(min(in_.x, in_.y) * 5.0, 0.0, 1.0));
+			c = mix(air, c, there);
 		}
 	}
 	c = mix(c, u_cloud.x < -1.5 ? starField(u_eye.xy + rel.xy * (u_eye.z / max(-rel.z, 1.0))) : u_cloud.x < 0.0 ? vec3(0.0) : mix(vec3(0.045, 0.056, 0.088), vec3(0.150, 0.162, 0.205), smoothstep(6.0, 40.0, wp.z)) * u_cloud.y * u_day.z, hidden);
@@ -446,7 +453,7 @@ void main()
 	hidden = max(hidden, 1.0 - smoke.a);
 
 	int dbg = int(u_light.w + 0.5);
-	if (nothing && u_sky0.w > 0.5) hidden = max(hidden, 0.75);
+	if (u_sky0.w > 0.5) hidden = max(hidden, 0.75 - 0.75 * there);
 	if (nothing && dbg > 0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
 	if (dbg == 1) c = n * 0.5 + 0.5;
 	else if (dbg == 2) c = vec3(fract(z / 1000.0), z / 20000.0, dz.g / 9.0);
