@@ -45,7 +45,12 @@ bool menu_message(UINT m, WPARAM w, LPARAM l) // (the game's thread) true: it wa
 		if (w == VK_CONTROL) io.AddKeyEvent(ImGuiMod_Ctrl, m == WM_KEYDOWN);
 		if (ImGuiKey i = key_of(w)) io.AddKeyEvent(i, m == WM_KEYDOWN);
 		return true;
-	case WM_CHAR: io.AddInputCharacter((unsigned)w); return true;
+	case WM_CHAR: { // (in Windows' own code page: names may be Cyrillic)
+		const char c = (char)w;
+		wchar_t u;
+		if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, &c, 1, &u, 1) == 1) io.AddInputCharacterUTF16(u);
+		return true;
+	}
 	}
 	return m >= WM_KEYFIRST && m <= WM_MOUSELAST;
 }
@@ -75,7 +80,7 @@ static void fonts(float scale)
 		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
 		return io.Fonts->AddFontFromFileTTF(path.c_str(), roundf(pixels * s_ui), &fc, range);
 	};
-	static const ImWchar latin[] = { 32, 0x17f, 0 };
+	static const ImWchar latin[] = { 32, 0x17f, 0x400, 0x45f, 0 };
 	if (!load("segoeui.ttf", s_text ? 19.f : 18.f, latin)) {
 		fc.SizePixels = 13 * s_ui;
 		io.Fonts->AddFontDefault(&fc);
@@ -180,6 +185,77 @@ static void tags(const World& f, float k)
 	d->PopClipRect();
 }
 
+// What the player saved, and the ways to share it (share.cpp)
+static Config s_before; // the first change of all settings at once: Undo goes back there
+static bool s_undo;
+static char s_name[256];
+static std::string s_said; // how the last button went
+static const std::vector<std::string>& saved() // (looked at once a second: players may put files there)
+{
+	static std::vector<std::string> list;
+	static DWORD at_;
+	if (const DWORD now = GetTickCount(); !at_ || now - at_ > 1000 || s_said.empty()) list = share_list(), at_ = now | 1;
+	return list;
+}
+static void name_is(const std::string& n) { strncpy_s(s_name, n.c_str(), _TRUNCATE); }
+static void took(int n, const Config& was, const std::string& name) // after config_read
+{
+	if (n > 0 && !s_undo) s_before = was, s_undo = true;
+	s_said = n > 0 ? T("These settings are on now") + (name.empty() ? "" : ": " + name)
+		: n == -1 ? T("This code isn't complete. Copy all of it, from H3D: to its end") : n == -2 ? T("That didn't work (see the log)") : T("No Heroes3D settings in there");
+	if (n > 0 && !name.empty()) name_is(name);
+}
+static void load(const std::string& name) { const Config was = cfg; const int n = share_load(name); took(n, was, name); }
+static void share_tab()
+{
+	static std::string sure; // the one to delete
+	const std::string name = share_name(s_name);
+	const auto& list = saved();
+	const bool there = std::any_of(list.begin(), list.end(), [&](const std::string& s) { return !_stricmp(s.c_str(), name.c_str()); });
+	ImGui::TextDisabled("%s", T("Your own"));
+	bool go = ImGui::InputTextWithHint("##name", T("Give your settings a name"), s_name, sizeof s_name, ImGuiInputTextFlags_EnterReturnsTrue);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(name.empty());
+	go |= ImGui::Button(there ? T("Replace") : T("Save"));
+	ImGui::EndDisabled();
+	if (go && !name.empty()) {
+		const bool ok = share_save(name);
+		s_said.clear(), saved();
+		s_said = ok ? T("Saved") + (": " + name) : T("That didn't work (see the log)");
+	}
+	if (!list.empty()) {
+		const float line = ImGui::GetFrameHeightWithSpacing();
+		ImGui::BeginChild("saved", ImVec2(0, line * std::min<size_t>(list.size(), 8)));
+		for (const std::string s : std::vector<std::string>(list)) {
+			ImGui::PushID(s.c_str());
+			if (ImGui::Button(T("Load"))) load(s), sure.clear();
+			ImGui::SameLine();
+			if (ImGui::Button(sure == s ? T("Really delete?") : T("Delete"))) {
+				if (sure != s) sure = s;
+				else { const bool ok = share_delete(s); sure.clear(), s_said.clear(), saved(), s_said = ok ? T("Deleted") + (": " + s) : T("That didn't work (see the log)"); }
+			}
+			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(s.c_str());
+			ImGui::PopID();
+		}
+		ImGui::EndChild();
+	}
+	ImGui::Separator();
+	ImGui::TextDisabled("%s", T("Share with others"));
+	ImGui::BeginDisabled(share_window());
+	if (ImGui::Button(T("Copy code"))) ImGui::SetClipboardText(config_code().c_str()), s_said = T("Copied. Paste it into a chat, a post or a comment");
+	ImGui::SameLine();
+	if (ImGui::Button(T("Paste code"))) { const Config was = cfg; const char* c = ImGui::GetClipboardText(); const int n = config_read(c ? c : "", false); took(n, was, ""); }
+	ImGui::SameLine();
+	if (ImGui::Button(T("Export file..."))) s_said = share_ask(true, name.empty() ? "Heroes3D settings" : name) ? " " : T("That didn't work (see the log)");
+	ImGui::SameLine();
+	if (ImGui::Button(T("Import file..."))) s_said = share_ask(false, "") ? " " : T("That didn't work (see the log)");
+	ImGui::EndDisabled();
+	ImGui::TextDisabled("%s", T("Code and file have the look only. Window, frame rate, text and upscaling stay as each player has them"));
+	ImGui::TextUnformatted(s_said.empty() ? " " : s_said.c_str());
+}
+
 void menu_frame(int w, int h, float fps, const World* on, float k) // (the renderer's thread) into the bound framebuffer
 {
 	const int oldMode = cfg.window_mode;
@@ -190,6 +266,16 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		if (!g_menu) config_save();
 	}
 	const bool fight = on && on->battle && !on->battle->labels.empty(), named = on && !on->battle && on->tags;
+	{
+		std::string name;
+		bool out;
+		const Config was = cfg;
+		if (const int n = share_answer(name, out); n != -9) {
+			if (out && n > 0) s_said = T("Exported");
+			else s_said.clear(), saved(), took(n, was, name); // (it is on the list now)
+			if (!g_menu) config_save();
+		}
+	}
 	if (!g_menu && !fight && !named && !lettering_visible() && !cfg.perf_overlay) return;
 	std::lock_guard<std::mutex> l(s_mx);
 	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
@@ -197,6 +283,11 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (!s_ready) {
 		ImGui::CreateContext();
 		ImGui::GetIO().IniFilename = nullptr;
+		if (g_test) { // (the clipboard is the user's)
+			static std::string clip;
+			ImGui::GetIO().SetClipboardTextFn = [](void*, const char* t) { clip = t; logf("clipboard: %s", t); };
+			ImGui::GetIO().GetClipboardTextFn = [](void*) { return clip.c_str(); };
+		}
 		ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
 		fonts(scale);
 		ImGui_ImplOpenGL3_Init("#version 460 core");
@@ -234,17 +325,17 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	if (ImGui::Begin("Heroes3D", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
 		ImGui::TextDisabled(T("%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war   F4: full screen"), fps);
 		ImGui::TextDisabled("%s", T(rt_status()));
-		static Config before; // (the first preset)
-		static bool undo;
 		ImGui::SetNextItemWidth(220 * s_ui);
 		if (ImGui::BeginCombo("##preset", T("Choose a graphics preset"))) {
 			const char* names[] = { "Classic", "Classic HD", "Remastered", "Cinematic", "Ultra" };
-			for (int i = 0; i < 5; i++) if (ImGui::Selectable(T(names[i]))) { if (!undo) before = cfg, undo = true; config_preset(i); }
+			for (int i = 0; i < 5; i++) if (ImGui::Selectable(T(names[i]))) { if (!s_undo) s_before = cfg, s_undo = true; config_preset(i); }
+			if (!saved().empty()) ImGui::Separator();
+			for (const std::string s : std::vector<std::string>(saved())) if (ImGui::Selectable((s + "##own").c_str())) load(s);
 			ImGui::EndCombo();
 		}
-		if (undo) {
+		if (s_undo) {
 			ImGui::SameLine();
-			if (ImGui::Button(T("Undo"))) before.window_mode = cfg.window_mode, cfg = before, undo = false;
+			if (ImGui::Button(T("Undo"))) s_before.window_mode = cfg.window_mode, cfg = s_before, s_undo = false;
 		}
 		if (const int which = rt_offer()) {
 			if (ImGui::Button(which == 1 ? T("Get NVIDIA DLSS (56 MB)") : T("Get AMD FSR (55 MB)"))) rt_get(which);
@@ -282,11 +373,13 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 				if (o.i == &Config::battle && !battle_ready()) ImGui::TextDisabled(T("Not with this set of mods: one of them changes how battles are drawn (see the log)"));
 			}
 			if (tab) ImGui::EndTabItem();
+			if (ImGui::BeginTabItem(T("Save and share"))) share_tab(), ImGui::EndTabItem();
 			ImGui::EndTabBar();
 		}
 		ImGui::PopItemWidth();
 		ImGui::Separator();
 		if (ImGui::Button(T("Defaults"))) {
+			if (!s_undo) s_before = cfg, s_undo = true;
 			cfg = Config();
 		}
 		ImGui::SameLine();

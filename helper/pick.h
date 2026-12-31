@@ -1,4 +1,4 @@
-// DLSS 5's file (nvngx_dlssnr.dll): NVIDIA offers no download, so nobody may hand it out. The player picks their own copy;
+// The windows that ask for a file. DLSS 5's file (nvngx_dlssnr.dll): NVIDIA offers no download, so nobody may hand it out. The player picks their own copy;
 // this looks at what it is and who signed it, asks, and copies it to where the helper finds it.
 #pragma once
 #include "fetch.h"
@@ -76,17 +76,60 @@ static bool ask(HWND owner, const wchar_t* what, const wchar_t* more, const wcha
 	return SUCCEEDED(TaskDialogIndirect(&c, &pressed, nullptr, nullptr)) && pressed == IDYES;
 }
 
+struct Stage { // for a file window over the game, as long as it lives
+	wchar_t here[MAX_PATH] = L"";
+	bool com;
+	HWND owner;
+	Stage()
+	{
+		SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+		com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+		GetCurrentDirectoryW(MAX_PATH, here);
+		POINT m = {};
+		GetCursorPos(&m);
+		// above the game on its screen; not the game's own window as the owner: that ties the two programs' mouse and keyboard together
+		owner = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"Heroes3D", WS_POPUP, m.x, m.y, 0, 0, nullptr, nullptr, nullptr, nullptr);
+		SetForegroundWindow(owner);
+	}
+	~Stage()
+	{
+		DestroyWindow(owner);
+		SetCurrentDirectoryW(here); // (the file window wanders)
+		if (com) CoUninitialize();
+	}
+};
+
+// The settings to share (share.cpp starts "h3rt.exe import FILE" and "h3rt.exe export FILE NAME"). Import: the picked file's
+// name and what's in it go into FILE. Export: FILE goes where the player says. 0: done, 1: the player said no, 2: it can't be read or written
+static int pick_settings(bool save, const wchar_t* exchange, const wchar_t* name)
+{
+	wchar_t file[4096] = L"";
+	if (!GetEnvironmentVariableW(L"H3RT_PICK", file, 4096)) { // (set: a test that answers for the player)
+		wcsncpy_s(file, name, _TRUNCATE);
+		Stage s;
+		OPENFILENAMEW o = { sizeof o, s.owner };
+		o.lpstrFilter = save ? L"Heroes3D settings (*.txt)\0*.txt\0" : L"Heroes3D settings (*.txt, *.ini)\0*.txt;*.ini\0";
+		o.lpstrFile = file, o.nMaxFile = 4096, o.lpstrDefExt = L"txt", o.lpstrTitle = save ? L"Heroes3D: save these settings to share them" : L"Heroes3D: open somebody's settings";
+		o.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
+		if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return CommDlgExtendedError() ? 2 : 1;
+	}
+	if (save) return put(exchange, file) ? 0 : 2;
+	const wchar_t *stem = wcsrchr(file, L'\\') ? wcsrchr(file, L'\\') + 1 : file, *dot = wcsrchr(stem, L'.');
+	char n[1024], t[65536]; // (theirs has 2 kB)
+	const int k = WideCharToMultiByte(CP_UTF8, 0, stem, dot ? (int)(dot - stem) : -1, n, 1000, nullptr, nullptr);
+	FILE *in = nullptr, *out = nullptr;
+	if (_wfopen_s(&in, file, L"rb") || _wfopen_s(&out, exchange, L"wb")) { if (in) fclose(in); return 2; }
+	const size_t got = fread(t, 1, sizeof t, in);
+	const bool ok = !ferror(in) && fwrite(n, 1, k > 0 ? strnlen(n, k) : 0, out) + 1 && fputc('\n', out) != EOF && fwrite(t, 1, got, out) == got;
+	fclose(in);
+	return !fclose(out) && ok ? 0 : 2;
+}
+
 static bool pick_dlss5(const std::wstring& dir, std::string& error) // true: it is there now; false without an error: the player said no
 {
-	SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-	const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
-	wchar_t here[MAX_PATH] = L"", file[4096] = L"";
-	GetCurrentDirectoryW(MAX_PATH, here);
-	POINT m = {};
-	GetCursorPos(&m);
-	// above the game on its screen; not the game's own window as the owner: that ties the two programs' mouse and keyboard together
-	HWND owner = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"Heroes3D", WS_POPUP, m.x, m.y, 0, 0, nullptr, nullptr, nullptr, nullptr);
-	SetForegroundWindow(owner);
+	const Stage stage;
+	const HWND owner = stage.owner;
+	wchar_t file[4096] = L"";
 	OPENFILENAMEW o = { sizeof o, owner };
 	o.lpstrFilter = L"DLSS 5 (" DLSS5_FILE L")\0" DLSS5_FILE L"\0All DLLs (*.dll)\0*.dll\0";
 	o.lpstrFile = file, o.nMaxFile = 4096, o.lpstrTitle = L"Heroes3D: where is your copy of NVIDIA's DLSS 5 file, " DLSS5_FILE L"?";
@@ -104,8 +147,5 @@ static bool pick_dlss5(const std::wstring& dir, std::string& error) // true: it 
 		yes = ask(owner, L"Add this file and switch DLSS 5 on?", s.c_str(), L"Add it, at my own risk", good, good ? IDI_INFORMATION : IDI_WARNING);
 	}
 	if (yes && !put(file, dir + L"\\" DLSS5_FILE)) error = "DLSS 5's file can't be copied into the game's folder (Windows error " + std::to_string(GetLastError()) + ")", yes = false;
-	DestroyWindow(owner);
-	SetCurrentDirectoryW(here); // (the file window wanders)
-	if (com) CoUninitialize();
 	return yes;
 }

@@ -1061,6 +1061,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 {
 	int argc;
 	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (argc > 2 && (!wcscmp(argv[1], L"import") || !wcscmp(argv[1], L"export"))) return pick_settings(argv[1][0] == 'e', argv[2], argc > 3 ? argv[3] : L""); // (a second one, beside the one that serves the game)
 	pid = argc > 1 ? (uint32_t)_wtoi(argv[1]) : 0;
 	find_dirs();
 	_wfopen_s(&g_log, (web_dir + L"\\h3rt.log").c_str(), L"w");

@@ -1,7 +1,10 @@
 // The settings: their table, h3hd.ini in the game's folder (ERA: Runtime\Heroes3D).
 #include "h3hd.h"
 #include "config.h"
+#include "version.h"
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <mutex>
 
 Config cfg;
@@ -147,19 +150,109 @@ const Opt OPTS[] = {
 };
 const int N_OPTS = sizeof OPTS / sizeof *OPTS;
 
-static float get(const Opt& o) { return o.i ? (float)(cfg.*o.i) : cfg.*o.f; }
+static float get(const Config& c, const Opt& o) { return o.i ? (float)(c.*o.i) : c.*o.f; }
+static bool put(Config& c, const Opt& o, float v)
+{
+	if (!(v == v)) return false;
+	v = std::clamp(v, o.lo, o.hi);
+	if (o.i) c.*o.i = (int)v; else c.*o.f = v;
+	return true;
+}
+static const Opt* find(const char* key)
+{
+	for (const Opt& o : OPTS) if (o.key && !strcmp(o.key, key)) return &o;
+	return nullptr;
+}
 bool config_set(const char* key, float v)
 {
 	if (!strcmp(key, "debug")) { cfg.debug = (int)v; return true; }
-	for (const Opt& o : OPTS)
-		if (o.key && !strcmp(o.key, key)) {
-			if (!(v == v)) return false;
-			v = std::clamp(v, o.lo, o.hi);
-			if (o.i) cfg.*o.i = (int)v; else cfg.*o.f = v;
-			return true;
-		}
-	return false;
+	const Opt* o = find(key);
+	return o && put(cfg, *o, v);
 }
+
+// ---------------------------------------------------------------- to share
+bool config_look(const Opt& o)
+{
+	static const char* const mine[] = { "on", "window_mode", "era_hd", "vsync", "fps_limit", "background_fps", "clear_text", "truetype", "render_scale", "dynamic_fps",
+		"dlss", "upscaler", "dlss5", "nr_scale", "perf_overlay", "battle_aim", "town_size", "town_ui" };
+	for (const char* k : mine) if (o.key && !strcmp(o.key, k)) return false;
+	return o.key != nullptr;
+}
+std::string config_text(bool all)
+{
+	std::string t = all ? "; Heroes3D " V_TEXT ": Ctrl+O opens these settings in the game\n" : "; Heroes3D " V_TEXT ": in the game Ctrl+O, Save and share, Import file\n";
+	char line[128];
+	for (const Opt& o : OPTS) {
+		if (!o.key) sprintf_s(line, "\n; %s\n", o.label);
+		else if (all || config_look(o)) sprintf_s(line, "%s = %g\n", o.key, get(cfg, o));
+		else continue;
+		t += line;
+	}
+	return t;
+}
+// The code: "H3D:" and in base64 a 1, how many settings, each one's key (16 bits of a hash, so the table may change) and value
+// (from -200 in hundredths, 16 bits), 16 bits of a hash of all that. No padding, and nothing in it that a chat would format.
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+static uint16_t hash16(const void* p, size_t n)
+{
+	uint32_t h = 2166136261u;
+	for (size_t i = 0; i < n; i++) h = (h ^ ((const uint8_t*)p)[i]) * 16777619u;
+	return (uint16_t)(h ^ h >> 16);
+}
+std::string config_code()
+{
+	std::string b = { 1, 0 };
+	auto add = [&b](unsigned v) { b += (char)v, b += (char)(v >> 8); };
+	for (const Opt& o : OPTS) if (config_look(o)) add(hash16(o.key, strlen(o.key))), add((unsigned)lround((get(cfg, o) + 200.) * 100)), b[1]++;
+	add(hash16(b.data(), b.size()));
+	std::string t = "H3D:";
+	for (size_t i = 0; i < b.size(); i += 3) {
+		const size_t n = std::min<size_t>(b.size() - i, 3);
+		uint32_t v = 0;
+		for (size_t j = 0; j < 3; j++) v = v << 8 | (j < n ? (uint8_t)b[i + j] : 0);
+		for (size_t j = 0; j <= n; j++) t += B64[v >> (18 - 6 * j) & 63];
+	}
+	return t;
+}
+typedef std::vector<std::pair<const Opt*, float>> Values;
+static bool decode(const char* p, Values& to) // (a chat may have broken the line, and what follows the code isn't ours)
+{
+	std::string b;
+	uint32_t v = 0;
+	int bits = 0;
+	for (; *p && (b.size() < 2 || b.size() < (uint8_t)b[1] * 4u + 4); p++) {
+		const char* d = strchr(B64, *p);
+		if (!d) { if (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') continue; break; }
+		v = v << 6 | (uint32_t)(d - B64), bits += 6;
+		if (bits >= 8) bits -= 8, b += (char)(v >> bits);
+	}
+	auto u16 = [&b](size_t i) { return (uint16_t)((uint8_t)b[i] | (uint8_t)b[i + 1] << 8); };
+	if (b.size() < 4 || b[0] != 1 || b.size() != (uint8_t)b[1] * 4u + 4 || u16(b.size() - 2) != hash16(b.data(), b.size() - 2)) return false;
+	for (size_t i = 2; i + 4 < b.size(); i += 4)
+		for (const Opt& o : OPTS) if (o.key && hash16(o.key, strlen(o.key)) == u16(i)) to.push_back({ &o, (float)(u16(i + 2) / 100. - 200) });
+	return true;
+}
+int config_read(const std::string& t, bool all)
+{
+	Values got;
+	const size_t code = t.find("H3D:");
+	if (code != t.npos) { if (!decode(t.c_str() + code + 4, got)) return -1; }
+	else for (size_t i = 0; i < t.size(); i = std::min(t.find('\n', i), t.size()) + 1) {
+		char key[64];
+		float v;
+		const std::string line = t.substr(i, std::min<size_t>(t.find('\n', i) - i, 200));
+		if (sscanf(line.c_str(), " %63[a-z0-9_] = %f", key, &v) == 2) if (const Opt* o = find(key)) got.push_back({ o, v });
+	}
+	Config c = cfg;
+	int n = 0;
+	// A whole set looks the same for everybody: what an older version didn't write yet is at its default. A few lines somebody typed change only those.
+	if (code != t.npos || t.find("Heroes3D") != t.npos) for (const Opt& o : OPTS) if (config_look(o)) put(c, o, get(Config(), o));
+	for (const auto& [o, v] : got) if (all || config_look(*o)) n += put(c, *o, v);
+	if (n) cfg = c;
+	return n;
+}
+
+// ---------------------------------------------------------------- the file
 static std::string ini() { return g_own + "h3hd.ini"; }
 void config_load()
 {
@@ -194,10 +287,7 @@ void config_save()
 		DeleteFileA(temp);
 		return;
 	}
-	fprintf(f, "; Heroes3D: Ctrl+O opens these settings in the game\n");
-	for (const Opt& o : OPTS)
-		if (!o.key) fprintf(f, "\n; %s\n", o.label);
-		else fprintf(f, "%s = %g\n", o.key, get(o));
+	fputs(config_text(true).c_str(), f);
 	const bool written = !ferror(f);
 	if (fclose(f) != 0 || !written) {
 		logf("ini: write failed, keeping %s", path.c_str());

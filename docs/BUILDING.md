@@ -12,6 +12,8 @@ The installer also works from scripts: `heroes3-hd2d-setup.exe --install "game f
 
 ## Tests
 
+`tests\config_test.bat` checks the settings that players share: file and code there and back, broken ones refused.
+
 `python tools\setup_test.py` tries the installer on made-up game folders, without a window.
 
 The test tool, `src\test.cpp`, is only in `build\test\ddraw.dll`, never in what players download. With that one in place and `H3HD_TEST=<name>` set, the game runs on a desktop of its own that nobody sees, without sound or network, and it never touches the real mouse or keyboard. It takes commands on the pipe `\\.\pipe\h3hd_<name>`, one line each, one line back. Without the variable the pipe doesn't exist.

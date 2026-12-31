@@ -2,6 +2,7 @@
 #pragma once
 #include "../helper/h3rt_shared.h"
 const char* rt_status();
+std::string real_path(const std::string& file); // for other programs
 bool rt_traces();
 int rt_offer(); // DLSS (1) or FSR (2): it would run here, but its files are missing
 void rt_get(int which); // ... get them, from their maker; 3: ask the player for DLSS 5's file

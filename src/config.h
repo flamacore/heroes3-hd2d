@@ -1,5 +1,7 @@
 // Settings: h3hd.ini (menu.cpp reads, writes and shows them).
 #pragma once
+#include <string>
+#include <vector>
 struct Config {
 	int town_light = 0; // weekly, day, evening
 	float nr_stability = 0;
@@ -72,6 +74,20 @@ extern const int N_OPTS;
 void config_load();
 void config_save();
 bool config_set(const char* key, float v);
+bool config_look(const Opt& o);                    // part of the look, which players share; else it belongs to this computer: window, frame rate, upscaling
+std::string config_text(bool all);                 // as in h3hd.ini; all: also what belongs to this computer
+std::string config_code();                         // the look in one line for a chat
+int config_read(const std::string& t, bool all);   // such a text or code: how many settings it took. 0: none in there, -1: a code that isn't whole
 
 extern bool g_polish;
+
+// share.cpp: the player's saved ones, by name
+std::string share_name(const std::string& typed);
+std::vector<std::string> share_list();
+bool share_save(const std::string& name);
+int share_load(const std::string& name); // config_read's answer
+bool share_delete(const std::string& name);
+bool share_ask(bool out, const std::string& name); // a window for a file: out of the game or into it
+bool share_window();                               // it is open
+int share_answer(std::string& name, bool& out);
 void config_preset(int level); // 0 the game's own picture .. 4 everything; only what it looks like: camera, window, packs and upscaling stay

@@ -983,7 +983,7 @@ static std::shared_ptr<World> gather(const char* adv, int X, int Y, int Z)
 				const Type& ty = types[o.type];
 				const Def* d = defs[o.type];
 				if (!is_def(d) || (ty.type == 143 && !mouth(d).empty())) continue; // (that's in the ground)
-				const bool sea = tiles[(size_t)o.y * map.w + o.x].land == T_WATER;
+				const bool sea = tiles[(size_t)std::min<int>(o.y, map.h - 1) * map.w + std::min<int>(o.x, map.w - 1)].land == T_WATER; // (its place, the lower right corner, may be beyond the map's edge)
 				int flag = sea && s_bluesea && afloat(ty.type) ? -5 : sea && (ty.type == 147 || ty.type == 161) ? -3 : ty.type == 143 || ty.type == 126 || (ty.type >= 109 && ty.type <= 111) ? -4 : -2; // (mouth, lake, water wheel, watering hole, whirlpool)
 				switch (ty.type) {
 				case 0x11: case 0x14: case 0x21: case 0x2a: case 0x35: case 0x4d: case 0x57: case 0x62: {

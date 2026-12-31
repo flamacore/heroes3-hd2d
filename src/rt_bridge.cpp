@@ -83,6 +83,16 @@ static void die(const char* why)
 	drop_images();
 }
 
+std::string real_path(const std::string& file) // (in a mod of ERA: only the game sees it where it says, Windows and other programs where it really is)
+{
+	char real[MAX_PATH];
+	const HANDLE f = CreateFileA(file.c_str(), 0, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (f == INVALID_HANDLE_VALUE) return file;
+	const DWORD n = GetFinalPathNameByHandleA(f, real, MAX_PATH, 0);
+	CloseHandle(f);
+	return n && n < MAX_PATH && !strncmp(real, "\\\\?\\", 4) && real[5] == ':' ? real + 4 : file;
+}
+
 static bool start()
 {
 	if (s_sh) return true;
@@ -119,12 +129,7 @@ static bool start()
 	si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)attr_buf.data();
 	InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size);
 	UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &self, sizeof(self), nullptr, nullptr);
-	std::string exe = g_dir + "h3rt.exe";
-	if (HANDLE f = CreateFileA(exe.c_str(), 0, 7, nullptr, OPEN_EXISTING, 0, nullptr); f != INVALID_HANDLE_VALUE) { // (in a mod of ERA: only the game sees it here, Windows starts it where it really is)
-		char real[MAX_PATH];
-		if (const DWORD n = GetFinalPathNameByHandleA(f, real, MAX_PATH, 0); n && n < MAX_PATH && !strncmp(real, "\\\\?\\", 4) && real[5] == ':') exe = real + 4;
-		CloseHandle(f);
-	}
+	const std::string exe = real_path(g_dir + "h3rt.exe");
 	char cmd[96];
 	sprintf_s(cmd, "h3rt.exe %lu %llu", pid, (unsigned long long)(uintptr_t)self);
 	PROCESS_INFORMATION pi = {};

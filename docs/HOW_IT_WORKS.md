@@ -53,6 +53,10 @@ A ray from the cursor finds the thing or the ground it meets. The game is handed
 
 Press **Ctrl+O** in the game. Closing the menu writes `h3hd.ini` in the game folder (as a mod of ERA: in `Runtime\Heroes3D` there), which you can also edit by hand while the game is closed. On the first start upscaling is set to Quality instead of Native on 4K monitors.
 
+**Saving and sharing** (the last tab, `src/share.cpp`). *Save* writes every setting to a text file in the folder `Heroes3D settings` beside `h3hd.ini`. Files put there by hand are on the list too. *Export* and *Copy code* leave out what belongs to one computer or player, and *Import* and *Paste code* ignore it: `on`, `window_mode`, `era_hd`, `vsync`, `fps_limit`, `background_fps`, `clear_text`, `truetype`, `render_scale`, `dynamic_fps`, `dlss`, `upscaler`, `dlss5`, `nr_scale`, `perf_overlay`, `battle_aim`, `town_size` and `town_ui`. What an older version's file doesn't have yet is set to its default, so a file looks the same for everybody. A few lines without the heading, such as `sun = 0.5`, change only those settings when they are pasted.
+
+The code is `H3D:` and base64: a version byte, the number of settings, then four bytes for each (a hash of its key and its value in hundredths), and a checksum. A code that was cut off or mistyped is refused. The installer never touches the folder, also when it removes the renderer.
+
 | Tab | Key | Default | Values | |
 |---|---|---|---|---|
 | Picture | `on` | 1 | 0 or 1 | HD picture. Off: the game's own flat picture (Ctrl+Shift+O switches) |
