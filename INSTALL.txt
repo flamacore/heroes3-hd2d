@@ -22,6 +22,9 @@ Install
    and make it 4. That is HD Mod's 32-bit DirectDraw, which is where this renderer
    takes over.
 4. Start the game as usual (with HD Mod: "h3hota HD.exe", or HD_Launcher.exe).
+   Linux (Proton, Wine): first set WINEDLLOVERRIDES="ddraw=n,b", on Steam with the
+   launch options WINEDLLOVERRIDES="ddraw=n,b" %command%. Without it Wine uses its own
+   ddraw.dll, and HD Mod's launcher deletes this one.
 5. DLSS (NVIDIA RTX cards) or AMD FSR (other cards), optional: press Ctrl+O in the game
    and click the button at the top. It gets the files from NVIDIA's or AMD's GitHub page.
    By hand, into the game folder:

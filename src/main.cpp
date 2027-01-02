@@ -76,7 +76,8 @@ struct Surf : IDirectDrawSurface7 {
 		RECT S = s ? *s : RECT{ 0, 0, o->w, o->h };
 		if (D.right - D.left == S.right - S.left && D.bottom - D.top == S.bottom - S.top) BitBlt(dc, D.left, D.top, D.right - D.left, D.bottom - D.top, o->dc, S.left, S.top, SRCCOPY);
 		else StretchBlt(dc, D.left, D.top, D.right - D.left, D.bottom - D.top, o->dc, S.left, S.top, S.right - S.left, S.bottom - S.top, SRCCOPY);
-		if (primary && o->bpp == 32) {
+		if (primary && o->w < 640) LOGONCE("failed: a piece of %dx%d for the screen, not its picture", o->w, o->h); // (the mouse pointer that HD Mod paints: see h_var)
+		else if (primary && o->bpp == 32) {
 			static bool begun;
 			g_game_w = o->w, g_game_h = o->h;
 			if (!begun && g_hwnd) begun = true, config_load(), input_init(record_init()), gfx_start(); // (all mods are in place by now)
@@ -252,13 +253,20 @@ extern "C" HRESULT WINAPI DirectDrawEnumerateA(LPDDENUMCALLBACKA cb, LPVOID ctx)
 // full screen at whatever size the game has).
 struct PatchVar { virtual int WINAPI size() = 0; virtual int WINAPI unused() = 0; virtual int* WINAPI value() = 0; };
 static PatchVar*(WINAPI* o_var)(void*, const char*);
+static bool s_plugin; // ours by another name: a mod of ERA
 static PatchVar* WINAPI h_var(void* p, const char* name)
 {
 	PatchVar* v = o_var(p, name);
-	if (v && name && !strcmp(name, "HD.Option.ColorMode")) {
+	if (!v || !name) return v;
+	if (s_plugin && !strcmp(name, "HD.Option.ColorMode")) {
 		int* m = v->value();
 		LOGONCE("HD Mod's graphics mode: %d, now 4", *m);
 		*m = 4;
+	}
+	if (!strcmp(name, "HD.Option.SysCursors")) { // without "System cursors" HD Mod paints the mouse pointer into the screen, piece by piece: under our picture, and not where the mouse is in ours
+		int* m = v->value();
+		if (!*m) LOGONCE("HD Mod's system cursors: off, now on");
+		*m = 1;
 	}
 	return v;
 }
@@ -275,11 +283,11 @@ int* hd_var(const char* name) // HD Mod's own parts tell each other things this 
 	if (p && !v) v = ((PatchVar*(WINAPI*)(void*, const char*, int))(*p)[12])(p, name, 0);
 	return v ? v->value() : nullptr;
 }
-static void take_mode()
+static void take_options()
 {
 	void*** p = patcher();
 	DWORD old;
-	if (!p || !VirtualProtect(&(*p)[13], 4, PAGE_EXECUTE_READWRITE, &old)) { logf("HD Mod's graphics mode: not found, it has to be 4 in era.ini"); return; }
+	if (!p || !VirtualProtect(&(*p)[13], 4, PAGE_EXECUTE_READWRITE, &old)) { logf("HD Mod's options: not found. Its graphics mode has to be 4, its system cursors on"); return; }
 	(void*&)o_var = (*p)[13], (*p)[13] = h_var; // VarFind
 	VirtualProtect(&(*p)[13], 4, old, &old);
 }
@@ -298,9 +306,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 	char us[MAX_PATH];
 	GetModuleFileNameA(inst, us, MAX_PATH);
 	const char* f = strrchr(us, '\\');
-	const bool plugin = f && _stricmp(f + 1, "ddraw.dll"); // (ours by another name)
+	s_plugin = f && _stricmp(f + 1, "ddraw.dll");
 	g_own = g_dir;
-	if (plugin) { // what we write goes where ERA wants it
+	if (s_plugin) { // what we write goes where ERA wants it
 		CreateDirectoryA((g_own += "Runtime\\").c_str(), nullptr);
 		CreateDirectoryA((g_own += "Heroes3D\\").c_str(), nullptr);
 		MoveFileA((g_dir + "h3hd.ini").c_str(), (g_own + "h3hd.ini").c_str()); // up to 0.1.17 it was in the game's folder (one that is there already stays)
@@ -312,7 +320,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 	logf("h3hd in %s%s", path, g_test ? " (test)" : "");
 	if (g_test) g_tests->init();
 	if (g_test && getenv("H3HD_ASLEEP")) return TRUE; // the game with only the tests' silence, as if we weren't installed
-	if (plugin) take_mode();
+	take_options();
 	full_screen_init();
 	return TRUE;
 }

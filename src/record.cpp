@@ -49,6 +49,8 @@ void record_panel(int x, int y, int w, int h, int dstX, int dstY)
 	if (dstX != x || dstY != y) s_nextMoves.push_back({ x, y, w, h, dstX-x, dstY-y });
 }
 const std::vector<PanelMove>& picture_panels() { return s_moves; }
+static std::vector<WindowAt> s_windows;
+const std::vector<WindowAt>& picture_windows() { return s_windows; }
 static int s_pw, s_ph;
 static uint32_t s_pno;
 static bool s_pmap, s_reset;
@@ -1286,6 +1288,8 @@ void record_picture(const uint32_t* px, int w, int h, int pitch)
 		}
 		tooltip.armed = tooltip.pending = false;
 	}
+	std::vector<WindowAt> windows;
+	if (const char* wm = at<char*>(0x6992d0)) for (const char* d = *(char**)(wm + 0x50); d; d = *(char**)(d + 8)) windows.push_back({ *(int*)(d + 0x18), *(int*)(d + 0x1c), *(int*)(d + 0x20), *(int*)(d + 0x24) });
 	bool map = false;
 	static std::shared_ptr<World> before; // the battle
 	if (!town_on()) town_left();
@@ -1297,7 +1301,7 @@ void record_picture(const uint32_t* px, int w, int h, int pitch)
 		s_nextMoves.clear();
 		fight ? battle_picture(p, w, h) : town_picture(p, w, h);
 		std::lock_guard<std::mutex> l(s_mx);
-		s_moves.swap(s_nextMoves);
+		s_moves.swap(s_nextMoves), s_windows.swap(windows);
 		const bool shown = s_world && (fight ? !!s_world->battle : !!s_world->town);
 		if (s_pw != w || s_ph != h || s_pmap != shown || s_pic != p) s_pic.swap(p), s_pno++; // (often nothing changed)
 		s_pw = w, s_ph = h, s_pmap = shown, g_battle_shown = fight && shown, g_town_shown = !fight && shown;
@@ -1307,7 +1311,7 @@ void record_picture(const uint32_t* px, int w, int h, int pitch)
 	if (g_battle_shown || g_town_shown) { g_battle_shown = g_town_shown = false; if (before) scene_publish(before); }
 	{
 		std::lock_guard<std::mutex> l(s_mx);
-		s_moves.clear();
+		s_moves.clear(), s_windows.swap(windows);
 		s_pic.resize((size_t)w * h);
 		for (int y = 0; y < h; y++) memcpy(&s_pic[(size_t)y * w], (const char*)px + y * pitch, w * 4);
 		if (s_world) {

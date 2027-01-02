@@ -150,6 +150,8 @@ bool record_init();                        // (the game's thread) hooks, once th
 struct PanelMove { int x, y, w, h, dx, dy; };
 void record_panel(int x, int y, int w, int h, int dstX, int dstY);
 const std::vector<PanelMove>& picture_panels(); // during scene_picture, under the recorder lock
+struct WindowAt { int x, y, w, h; };
+const std::vector<WindowAt>& picture_windows(); // the game's in that picture, the same way
 void record_picture(const uint32_t* px, int w, int h, int pitch); // the game shows a picture
 std::shared_ptr<World> scene_latest();     // (any thread)
 bool scene_hit(const World& w, const struct Camera& c, float u, float v, float& x, float& y); // (the game's thread) what stands at a point of the view: that pixel's place on the game's flat map

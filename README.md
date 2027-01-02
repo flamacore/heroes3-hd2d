@@ -74,11 +74,11 @@ The biggest ones since the first release:
 - With many mods installed, the hero, the towns and everything else on the map no longer turn into black boxes.
 - Everything is much sharper on screens where Windows' display scaling is above 100 %, as on most 4K monitors.
 - The camera is freer: your hero stays in the middle of the screen, even in the corner of the map, and you can look well past the map's edges.
-- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game, and HD Mod's marks for how far an enemy can move show in 3D as well.
+- Shadows fall the same way everywhere, the camera no longer jumps when you tilt or zoom it, and heroes walk again instead of gliding. Dimension Door takes you to the tile you point at. In battles the mouse picks the hex under it, as in the original game, and you can see on any ground how far your creatures and the enemy's can move.
 - The smoke over unexplored land runs much faster, above all on older graphics cards, and stays puffy however long you play.
 - _Heroes III Complete_ works too, without Horn of the Abyss, and so does the mod _The Succession Wars_. _Wake of Gods_ has its own version in ERA's Mod Browser.
 - All twelve towns are closer to their paintings, their windows glow in the evening, and volcanoes send up thick, drifting smoke.
-- No more crashes on Intel graphics, at the end of battles, and in towns on Linux.
+- No more crashes on Intel graphics, at the end of battles, and in towns on Linux, and no more flicker in full screen when HD Mod's *System cursors* are off.
 
 ## Credits
 
@@ -96,6 +96,8 @@ The biggest ones since the first release:
 - Ray tracing needs an NVIDIA RTX 20 series, an AMD RX 6000 or anything later from those two. On Intel it stays off. DLSS needs an RTX card. FSR works on the others.
 - I develop on an RTX 4080 SUPER, where the map runs at about 115 frames a second at 2560×1440 with ray tracing. Other cards are hardly tested, so please tell me how it goes.
   Integrated graphics are slow. If it stutters, turn off *Ray tracing* first, then lower *3D resolution* or let it follow your frame rate, or pick the preset *Classic HD*.
+- Linux: players run it with Proton, I can't test that myself. The installer makes Wine use the renderer. If the game still looks as before, set the launch options on Steam
+  to `WINEDLLOVERRIDES="ddraw=n,b" %command%` and run the installer once more, because HD Mod's launcher may have deleted the renderer's `ddraw.dll`.
 - Tested with GOG's Complete and HD Mod 5.8, HotA 1.8.1 and the ERA package 2.306. Ubisoft's _HD Edition_ on Steam doesn't work, and neither does the game without HD Mod.
 
 ## Keys

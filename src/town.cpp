@@ -720,13 +720,16 @@ void town_left() { if (s_kept) s_kept = 0, s_held.clear(), s_town = nullptr, s_d
 static std::shared_ptr<MapData> around(int type, const TownLand& l, int rw, int rh);
 static void gather(int w, int h)
 {
-	const int type = (uint8_t)(*(char**)(mgr() + 0x38))[4];
+	const char* town = *(char**)(mgr() + 0x38);
+	const int type = (uint8_t)town[4];
+	static const char* s_which;
 	static int rw, rh;
 	static double opened;
 	static uint32_t id, set, sum;
 	static std::vector<int> have;
 	const double t = now();
-	if (s_dlg != dialog() || type != s_type) s_dlg = dialog(), opened = t, id++, s_held.clear(), s_kept = 0, have.clear(), s_town = nullptr;
+	// (the next town on the list may be of the same kind: nothing was built there just now)
+	if (s_dlg != dialog() || s_which != town || type != s_type) s_dlg = dialog(), s_which = town, opened = t, id++, s_held.clear(), s_kept = 0, have.clear(), s_town = nullptr;
 	if (type != s_type || !s_land) {
 		LARGE_INTEGER a, b, hz;
 		QueryPerformanceCounter(&a);
@@ -834,7 +837,9 @@ void town_picture(std::vector<uint32_t>& px, int w, int h)
 		if (p == d) above = true;
 	}
 	auto covered = [&](int x, int y) { for (const R& r : over) if (x >= r.x - 9 && y >= r.y - 9 && x < r.x + r.w + 9 && y < r.y + r.h + 9) return true; return false; };
-	static std::vector<uint32_t> was; // the panel with nothing over it
+	static std::vector<uint32_t> was, before; // the panel with nothing over it, and the last one that stayed for a while
+	static double since;
+	static bool had;
 	const int W = std::min(TOWN_W, w), H = std::min(PANEL, h), sx = s_x0, sy = s_y0 + TOWN_H;
 	auto at_ = [&](int x, int y) { x += sx, y += sy; return x >= 0 && y >= 0 && x < w && y < h ? px[(size_t)y * w + x] & 0xffffff : 0u; };
 	float dim = 1;
@@ -844,8 +849,14 @@ void town_picture(std::vector<uint32_t>& px, int w, int h)
 	const int first = std::max((int)over.size() - 8, 0); // (the topmost)
 	for (int i = first; i < (int)over.size(); i++) g_town_win[i - first] = { over[i].x, over[i].y, over[i].w, over[i].h };
 	g_town_nwin = (int)over.size() - first;
-	if (over.empty() || was.size() != (size_t)W * H) { was.resize((size_t)W * H); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) was[(size_t)y * W + x] = at_(x, y); }
-	else { // the game darkens what is behind some of its windows: as much as the panel
+	if (over.empty() || was.size() != (size_t)W * H) {
+		std::vector<uint32_t> q((size_t)W * H);
+		for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) q[(size_t)y * W + x] = at_(x, y);
+		if (q != was) { if (now() - since > .25) before.swap(was); was.swap(q), since = now(); }
+	}
+	if (!over.empty() && !had && now() - since < .25 && before.size() == was.size()) was = before; // HD Mod paints some of its windows before they are on the game's list
+	had = !over.empty();
+	if (had) { // the game darkens what is behind some of its windows: as much as the panel
 		float a = 0, b = 0;
 		for (int y = 2; y < H; y += 5) for (int x = 2; x < W; x += 5) if (!covered(sx + x, sy + y)) a += at_(x, y) >> 8 & 255, b += was[(size_t)y * W + x] >> 8 & 255;
 		if (b > 500 && a < b * .97f) dim = std::clamp(a / b, .1f, 1.f);

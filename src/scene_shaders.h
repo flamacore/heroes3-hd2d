@@ -428,6 +428,13 @@ in vec3 v_n;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
 layout(binding = 4) uniform sampler2D u_hexes; // 17 x 11: can be reached, under the mouse, marked (below 0: an enemy can go there), the grid
+// An area of hexes: its colour over the ground (as bright as that), a bright line around it with a dark one inside, seen on sand and on snow too
+void area(vec3 tone, float in_, float end, float best, inout vec3 c, inout vec3 e)
+{
+	float d = max(best, 0.0);
+	c = mix(c, tone * dot(c, vec3(0.45)), in_ * 0.3) * (1.0 - 0.55 * end * exp(-d * d / 30.0));
+	e += tone * (end * (0.8 * exp(-d / 1.1) + 0.12 * exp(-d / 6.0)) + in_ * 0.012);
+}
 void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 {
 	float best = -1e3;
@@ -447,16 +454,16 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 	vec2 side = sign(at_ + 1e-4), nb = cell + (22.0 - abs(at_.x) < slant ? vec2(side.x, 0.0) : vec2((int(cell.y) & 1) == 0 ? max(side.x, 0.0) : min(side.x, 0.0), side.y));
 	bool there = nb.x >= 0.0 && nb.x < 17.0 && nb.y >= 0.0 && nb.y < 11.0;
 	vec4 ns = there ? texelFetch(u_hexes, ivec2(nb), 0) : vec4(0.0);
-	float rim = s.r * (1.0 - ns.r), over = s.g * (1.0 - ns.g);
+	float over = s.g * (1.0 - ns.g);
 	float inner = cell.x > 0.5 && cell.x < 15.5 ? 1.0 : 0.0;
-	float line = (1.0 - smoothstep(0.35, 0.35 + max(px * 1.2, 0.5), best)) * s.a * inner, glow = exp(-max(best, 0.0) / 4.5), in_ = smoothstep(0.0, 1.0, best);
-	vec3 gold = vec3(1.0, 0.86, 0.52), pale = vec3(0.86, 0.92, 0.66);
+	float line = (1.0 - smoothstep(0.35, 0.35 + max(px * 1.2, 0.5), best)) * s.a * inner, in_ = smoothstep(0.0, 1.0, best);
+	vec3 pale = vec3(0.86, 0.92, 0.66);
 	c = mix(c, pale * (0.35 + 0.65 * dot(c, vec3(0.35))) * 1.25, line * 0.34 * u_fight.z);
-	c = mix(c, c * 1.10 + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);
+	float on = in_ * min(u_fight.z, 1.0), foe = max(-s.b, 0.0), own = max(s.b, 0.0);
+	area(vec3(1.0, 0.82, 0.38), s.r * on, s.r * (1.0 - ns.r) * on, best, c, e);
 	c = mix(c, c * 1.18 + 0.02, s.g * in_), e += vec3(1.0, 0.93, 0.74) * in_ * (over * (0.9 * exp(-max(best, 0.0) / 1.3) + 0.42 * exp(-max(best, 0.0) / 7.0)) + s.g * 0.05);
-	float foe = max(-s.b, 0.0), end = max(foe - max(-ns.b, 0.0), 0.0);
-	c = mix(c, c * vec3(1.0, 0.42, 0.34), foe * in_ * 0.5), e += vec3(1.0, 0.16, 0.08) * in_ * (foe * 0.02 + end * (0.6 * exp(-max(best, 0.0) / 1.3) + 0.2 * exp(-max(best, 0.0) / 6.0)));
-	e += vec3(0.35, 0.6, 1.0) * max(s.b, 0.0) * in_ * (0.06 + 0.4 * glow);
+	area(vec3(1.0, 0.22, 0.12), foe * in_, max(foe - max(-ns.b, 0.0), 0.0) * in_, best, c, e);
+	area(vec3(0.3, 0.62, 1.0), own * in_, max(own - max(ns.b, 0.0), 0.0) * in_, best, c, e);
 }
 void main()
 {

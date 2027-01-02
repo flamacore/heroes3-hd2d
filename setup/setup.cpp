@@ -203,6 +203,15 @@ static S unpack(const S& d) // the three files, from the cabinet in this one
 	DeleteFileW(cab.c_str());
 	return e;
 }
+// Wine and Proton give every program their own ddraw.dll, ours beside the game or not, unless they are told to. HD Mod's launcher
+// then takes ours for an old wrapper and deletes it.
+static void wine(bool on)
+{
+	static const wchar_t *KEY = L"Software\\Wine\\DllOverrides", *V = L"native,builtin";
+	if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return;
+	if (on) RegSetKeyValueW(HKEY_CURRENT_USER, KEY, L"ddraw", REG_SZ, V, (DWORD)(wcslen(V) + 1) * 2);
+	else RegDeleteKeyValueW(HKEY_CURRENT_USER, KEY, L"ddraw");
+}
 static S install(const S& d)
 {
 	std::string x;
@@ -224,6 +233,7 @@ static S install(const S& d)
 	if (const S e = unpack(d); !e.empty()) return e;
 	if (in.size() > 1 && (!read(d + DDRAW, x) || !write(in[1] + DDRAW, x.data(), x.size()))) return L"ddraw.dll could not be written: " + why();
 	for (const Set& q : all) if (!write(q.ini, q.t.data(), q.t.size())) return L"HD Mod's settings could not be written: " + why();
+	wine(true);
 	return L"";
 }
 static S remove(const S& d)
@@ -233,6 +243,7 @@ static S remove(const S& d)
 		if (is_in(dd.substr(0, dd.rfind('\\'))) && !DeleteFileW(dd.c_str())) return L"ddraw.dll could not be removed: " + why();
 		if (there(dd + KEPT)) MoveFileW((dd + KEPT).c_str(), dd.c_str());
 	}
+	wine(false);
 	for (const wchar_t* f : { OURS[1], OURS[2], L"h3hd.log", L"h3rt.log", L"h3rt-previous.log", L"h3hd.ini.bak" }) DeleteFileW((d + L"\\" + f).c_str());
 	if (game_in(d) != &GAMES[1]) DeleteFileW((d + L"\\h3hd.ini").c_str()); // (WoG: the mod goes on with these settings)
 	for (const WebFile& w : { DLSS, FSR[0], FSR[1] }) if (read(d + L"\\" + w.name, x) && sha(x) == w.sha) DeleteFileW((d + L"\\" + w.name).c_str()); // (another one was the player's own doing)
