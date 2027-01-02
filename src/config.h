@@ -79,7 +79,8 @@ std::string config_text(bool all);                 // as in h3hd.ini; all: also 
 std::string config_code();                         // the look in one line for a chat
 int config_read(const std::string& t, bool all);   // such a text or code: how many settings it took. 0: none in there, -1: a code that isn't whole
 
-extern bool g_polish;
+extern bool g_polish; // the menu's language
+extern int g_page;    // the code page of the game's texts, 0: not known
 
 // share.cpp: the player's saved ones, by name
 std::string share_name(const std::string& typed);

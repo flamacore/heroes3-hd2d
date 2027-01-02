@@ -13,6 +13,7 @@ std::string g_own;
 static FILE* g_log;
 static bool(__stdcall* s_era_log)(const char* source, const char* operation, const char* text); // (locks by itself)
 static CRITICAL_SECTION g_logcs;
+static void take_language();
 
 void logf(const char* fmt, ...)
 {
@@ -80,7 +81,7 @@ struct Surf : IDirectDrawSurface7 {
 		else if (primary && o->bpp == 32) {
 			static bool begun;
 			g_game_w = o->w, g_game_h = o->h;
-			if (!begun && g_hwnd) begun = true, config_load(), input_init(record_init()), gfx_start(); // (all mods are in place by now)
+			if (!begun && g_hwnd) begun = true, take_language(), config_load(), input_init(record_init()), gfx_start(); // (all mods are in place by now)
 			record_picture((uint32_t*)o->px, o->w, o->h, o->pitch);
 			if (g_test) g_tests->frame((uint32_t*)o->px, o->w, o->h);
 		}
@@ -290,6 +291,17 @@ static void take_options()
 	if (!p || !VirtualProtect(&(*p)[13], 4, PAGE_EXECUTE_READWRITE, &old)) { logf("HD Mod's options: not found. Its graphics mode has to be 4, its system cursors on"); return; }
 	(void*&)o_var = (*p)[13], (*p)[13] = h_var; // VarFind
 	VirtualProtect(&(*p)[13], 4, old, &old);
+}
+
+// What HD Mod's launcher is set to, "#pl.ini". (HotA's own setting doesn't tell: 2 there is any translation, not just the Polish one)
+static void take_language()
+{
+	const int* v = hd_var("HD.Language");
+	const char* s = v && *v ? (const char*)*v : "";
+	auto is = [s](const char* l) { return !strncmp(s, l, 3); };
+	g_polish = is("#pl");
+	g_page = g_polish ? 1250 : is("#ru") || is("#ua") ? 1251 : is("#es") || is("#fr") ? 1252 : 0;
+	logf("HD Mod's language: %s", s);
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)

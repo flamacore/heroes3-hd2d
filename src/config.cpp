@@ -9,6 +9,7 @@
 
 Config cfg;
 bool g_polish;
+int g_page;
 #define I(k, label, help, lo, hi, items) { #k, label, help, lo, hi, &Config::k, nullptr, items }
 #define F(k, label, help, lo, hi) { #k, label, help, lo, hi, nullptr, &Config::k, nullptr }
 #define H(label) { nullptr, label, nullptr, 0, 0, nullptr, nullptr, nullptr }
@@ -256,7 +257,6 @@ int config_read(const std::string& t, bool all)
 static std::string ini() { return g_own + "h3hd.ini"; }
 void config_load()
 {
-	g_polish = GetPrivateProfileIntA("Global Settings", "Language", 0, (g_dir + "HotA_Settings.ini").c_str()) == 2;
 	FILE* f = fopen(ini().c_str(), "r");
 	if (!f) { // first start: at 4K the upscaler earns its keep, below that the native picture is sharper
 		DEVMODEA m = { };

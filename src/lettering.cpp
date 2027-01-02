@@ -30,13 +30,15 @@ int width, height;
 using Draw = void(__thiscall*)(char*, int, char*, int, int, int);
 Draw original;
 // The game's fonts are bitmaps, Windows needn't have the language of its texts. Five letters in a row above 191 are Russian; no other language here has that.
+// And where Western Europe has a small 1 or 3 above the line, Polish has its most common letters.
 wchar_t letter(unsigned ch) // 0: not known
 {
 	static const UINT own = GetACP();
-	static UINT page = g_polish ? 1250 : own == CP_UTF8 ? 1252 : own;
+	static UINT page = g_page ? g_page : own == CP_UTF8 ? 1252 : own;
 	static int run;
 	run = ch > 191 ? run + 1 : 0;
 	if (run > 4 && page >= 1250 && page <= 1258 && page != 1251) page = 1251;
+	if (page == 1252 && (ch == 0xb9 || ch == 0xb3)) page = 1250;
 	wchar_t code = (wchar_t)ch;
 	return ch < 128 || MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, (const char*)&ch, 1, &code, 1) == 1 ? code : 0;
 }

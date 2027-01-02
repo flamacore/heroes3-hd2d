@@ -4,7 +4,8 @@
 #include <cstdio>
 
 Config cfg;
-bool g_bare, g_polish, g_test;
+bool g_bare, g_test;
+int g_page = 1252;
 void logf(const char*, ...) {}
 void* hook_over(uint32_t, void*, void**) { return nullptr; }
 static std::vector<PanelMove> s_panels;
@@ -58,6 +59,15 @@ int main()
 	see("cut from the left, the rest in the shadow", 1, 1, 0, window(X + 3 - 200, Y - 50), { { X + 3 - 200, Y - 50, 200, 100 } });
 	see("half in the shadow", 1, 2, 0, window(X - 4 - 200, Y - 50), { { X - 4 - 200, Y - 50, 200, 100 } });
 	see("covered", 0, 0, 0, window(X - 50, Y - 50), { { X - 50, Y - 50, 200, 100 } });
+	// The language of the texts: Spanish, until there are letters that only Polish has, or a whole Russian word
+	auto reads = [&](const char* what, const char* text, const wchar_t* as) {
+		std::wstring got;
+		for (const char* c = text; *c; c++) got += letter((unsigned char)*c);
+		if (got != as) printf("%s: not read\n", what), bad++;
+	};
+	reads("Spanish", "\xbf" "Espa\xf1" "a\xa1", L"\u00bfEspa\u00f1a\u00a1");
+	reads("Polish", "\xb3\xb9" "ka \xbf\xf1", L"\u0142\u0105ka \u017c\u0144");
+	reads("Russian", " \xc3\xe5\xf0\xee\xe8", L" \u0102\u013a\u0111\u00ee\u0438");
 	puts(bad ? "lettering FAILED" : "lettering OK");
 	return bad != 0;
 }
